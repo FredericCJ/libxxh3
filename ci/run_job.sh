@@ -1,0 +1,84 @@
+#!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# Run one CI job in the CI environment, from the repository root.
+#
+# Usage: ci/run_job.sh JOB
+#
+# JOB is the name of a CMake workflow preset without its "ci-" prefix
+# (cmake --list-presets=workflow lists them), or one of:
+#   style          clang-format, BARR-C:2018 checker and changelog check
+#   lint           clang-tidy and cppcheck with MISRA C, for x86-64,
+#                  AArch64 and RV64
+#   package-ARCH   release archive for ARCH (x86_64, aarch64 or riscv64),
+#                  checked as a client uses it
+#
+# The GitHub Actions jobs (.github/workflows/ci.yml) and the local runner
+# (ci/run_local.sh) both call this script, so a job runs the same commands
+# in both places. ci/install_deps.sh installs the tools it needs.
+set -eu
+
+cd "$(dirname "$0")/.."
+
+style()
+{
+    git ls-files --cached --others --exclude-standard -- "*.c" "*.h" \
+        | xargs clang-format --dry-run -Werror
+    python3 tools/check_style.py
+    python3 tools/check_changelog.py
+}
+
+lint()
+{
+    tidy="$(command -v run-clang-tidy || command -v run-clang-tidy-21)"
+    sources="^$(pwd)/(src|test|bench|example)/"
+    cmake --workflow --preset ci-lint
+    "${tidy}" -p build/lint -quiet "${sources}"
+    python3 tools/run_cppcheck.py build/lint
+    for preset in aarch64-clang riscv64-clang; do
+        cmake --preset "${preset}" >/dev/null
+        "${tidy}" -p "build/${preset}" -quiet "${sources}"
+        python3 tools/run_cppcheck.py "build/${preset}"
+    done
+}
+
+package()
+{
+    arch="$1"
+    rm -f build/packages/libxxh3-*-linux-"${arch}".tar.gz
+    cmake --workflow --preset "ci-release-${arch}"
+    rm -rf "build/unpacked-${arch}"
+    mkdir -p "build/unpacked-${arch}"
+    tar -xzf build/packages/libxxh3-*-linux-"${arch}".tar.gz \
+        -C "build/unpacked-${arch}"
+    if [ "${arch}" = "riscv64" ]; then
+        XXH3_TOOLCHAIN_FILE="$(pwd)/cmake/toolchains/riscv64-linux-gnu-clang.cmake"
+        export XXH3_TOOLCHAIN_FILE
+    fi
+    ci/check_package.sh "build/unpacked-${arch}"/libxxh3-*-linux-"${arch}"
+}
+
+if [ "$#" -ne 1 ]; then
+    sed -n '/^# Usage:/,/^# in both/p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+fi
+
+case "$1" in
+    style)
+        style
+        ;;
+    lint)
+        lint
+        ;;
+    package-x86_64 | package-aarch64 | package-riscv64)
+        package "${1#package-}"
+        ;;
+    *)
+        cmake --workflow --preset "ci-$1"
+        ;;
+esac

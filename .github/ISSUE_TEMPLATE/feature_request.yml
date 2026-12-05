@@ -1,0 +1,25 @@
+name: Feature request
+description: A new function, kernel, platform or build option.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Need
+      description: The problem to solve, and why the current interface does not solve it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: >-
+        The interface or behaviour that you suggest. Interface additions
+        are minor versions; changes to existing functions are major versions.
+  - type: textarea
+    id: compliance
+    attributes:
+      label: Coding standards
+      description: >-
+        Anything that the change would need from MISRA C, BARR-C or CERT C,
+        such as a new deviation.

@@ -1,0 +1,302 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# Continuous integration: conformance, static analysis, tests on every
+# supported architecture and instruction set, documentation and release
+# packages. Each job runs ci/run_job.sh in an Ubuntu 26.04 container, as
+# ci/run_local.sh does on a workstation. The release workflow calls this
+# workflow and publishes the packages and documentation that it built.
+# See doc/ci_cd.md.
+name: CI
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  conformance:
+    name: Conformance
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        run: ci/install_deps.sh base lint
+      - name: Check commit messages and signatures
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "${EVENT}" = "pull_request" ]; then
+              range="${BASE}..${HEAD}"
+          elif [ "${EVENT}" = "push" ] && [ -n "${BEFORE}" ] \
+              && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              range="${BEFORE}..${HEAD}"
+          else
+              range="${HEAD}"
+          fi
+          echo "Checking ${range}"
+          python3 tools/check_commits.py --signatures "${range}"
+      - name: Check layout, BARR-C rules and changelog
+        run: ci/run_job.sh style
+
+  lint:
+    name: Static analysis
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        run: ci/install_deps.sh base gcc clang lint reference aarch64 riscv64
+      - name: clang-tidy and cppcheck (MISRA C) on x86-64, AArch64 and RV64
+        run: ci/run_job.sh lint
+
+  test:
+    name: ${{ matrix.job }}
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: gcc-release, deps: base gcc }
+          - { job: clang-release, deps: base clang }
+          - { job: limb, deps: base gcc }
+          - { job: scalar-gcc, deps: base gcc }
+          - { job: scalar-clang, deps: base clang }
+          - { job: asan-gcc, deps: base gcc }
+          - { job: asan-clang, deps: base clang }
+          - { job: valgrind, deps: base gcc valgrind }
+          - { job: reference, deps: base gcc reference }
+          - { job: coverage, deps: base gcc coverage }
+          - { job: analyzer, deps: base gcc }
+          - { job: x86-sse2, deps: base gcc x86emu }
+          - { job: x86-avx2, deps: base gcc x86emu }
+          - { job: x86-avx512-skx, deps: base gcc, sde: true }
+          - { job: x86-avx512-spr, deps: base gcc, sde: true }
+          - { job: i686-gcc, deps: base i686 }
+          - { job: i686-limb, deps: base i686 }
+          - { job: s390x-clang, deps: base clang s390x }
+          - { job: aarch64-gcc, deps: base aarch64 }
+          - { job: aarch64-clang, deps: base clang aarch64 }
+          - { job: riscv64-clang, deps: base clang riscv64 }
+          - { job: riscv64-gcc, deps: base riscv64 }
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        env:
+          DEPS: ${{ matrix.deps }}
+        run: |
+          # shellcheck disable=SC2086 # DEPS is a list of profiles
+          ci/install_deps.sh ${DEPS}
+      - name: Install Intel SDE
+        if: matrix.sde
+        run: |
+          ci/install_sde.sh /opt/sde
+          echo /opt/sde >> "${GITHUB_PATH}"
+      - name: Configure, build and test
+        env:
+          JOB: ${{ matrix.job }}
+        run: ci/run_job.sh "${JOB}"
+      - name: Keep the coverage report
+        if: matrix.job == 'coverage'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: build/coverage/coverage
+          if-no-files-found: error
+          retention-days: 14
+
+  arm64:
+    name: ${{ matrix.job }} (arm64)
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: gcc-release, deps: base gcc }
+          - { job: clang-release, deps: base clang }
+          - { job: asan-gcc, deps: base gcc }
+          - { job: reference, deps: base gcc reference }
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        env:
+          DEPS: ${{ matrix.deps }}
+        run: |
+          # shellcheck disable=SC2086 # DEPS is a list of profiles
+          ci/install_deps.sh ${DEPS}
+      - name: Report the processor features
+        run: grep -m 1 -i '^features' /proc/cpuinfo || true
+      - name: Configure, build and test
+        env:
+          JOB: ${{ matrix.job }}
+        run: ci/run_job.sh "${JOB}"
+
+  docs:
+    name: Documentation
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        run: ci/install_deps.sh base gcc docs
+      - name: Generate the HTML documentation
+        run: ci/run_job.sh docs
+      - name: Keep the documentation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-html
+          path: build/docs/doc/html
+          if-no-files-found: error
+          retention-days: 14
+
+  package:
+    name: Package ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04, deps: base gcc }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, deps: base gcc }
+          - { arch: riscv64, runner: ubuntu-24.04, deps: base clang riscv64 }
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        env:
+          DEPS: ${{ matrix.deps }}
+        run: |
+          # shellcheck disable=SC2086 # DEPS is a list of profiles
+          ci/install_deps.sh ${DEPS}
+      - name: Build, test, pack and check the package
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: ci/run_job.sh "package-${ARCH}"
+      - name: Keep the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.arch }}
+          path: build/packages/libxxh3-*-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  bench:
+    name: Benchmark
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        run: ci/install_deps.sh base gcc
+      - name: Quick benchmark (informational)
+        run: ci/run_job.sh bench
+
+  ci-ok:
+    name: CI result
+    if: always()
+    needs: [conformance, lint, test, arm64, docs, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that every required job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: ${RESULTS}"
+          for result in ${RESULTS}; do
+              if [ "${result}" != "success" ]; then
+                  echo "::error::a required job ended with ${result}"
+                  exit 1
+              fi
+          done

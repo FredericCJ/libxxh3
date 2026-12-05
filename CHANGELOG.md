@@ -37,5 +37,8 @@ the symbols exported by the shared library together with the layout of
 - A usage example and a throughput benchmark.
 - Doxygen documentation and compliance records for MISRA C:2025,
   BARR-C:2018 and SEI CERT C (2016 edition), with a deviation register.
+- GitHub Actions pipelines (`ci.yml`, `docs.yml` and `release.yml`).
+  Together they cover conformance, static analysis, native, emulated and
+  cross-architecture tests, packaging, documentation and releases.
 
 [unreleased]: https://github.com/FredericCJ/libxxh3/commits/main

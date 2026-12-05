@@ -1,0 +1,41 @@
+name: Bug report
+description: A wrong result, a crash, a build failure or a documentation error.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        For a security problem, do not open an issue: use private
+        vulnerability reporting, as SECURITY.md explains.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release, or commit SHA.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: >-
+        Architecture, processor, operating system, compiler and its version.
+        Give the output of xxh3_backend_name(xxh3_backend_active()) if you
+        can.
+      placeholder: x86_64, Intel Core i9-12900K, Ubuntu 26.04, GCC 15.2, avx2
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce
+      description: A minimal input or program, and the commands to build it.
+      render: c
