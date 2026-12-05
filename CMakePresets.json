@@ -1,0 +1,1555 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 25,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "XXH3_WARNINGS_AS_ERRORS": "ON"
+            }
+        },
+        {
+            "name": "compiler-gcc",
+            "hidden": true,
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "gcc"
+            }
+        },
+        {
+            "name": "compiler-clang",
+            "hidden": true,
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang"
+            }
+        },
+        {
+            "name": "type-debug",
+            "hidden": true,
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "dev",
+            "displayName": "Development",
+            "description": "GCC debug build with tests, example and benchmarks",
+            "inherits": [
+                "type-debug",
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_BUILD_BENCHMARKS": "ON"
+            }
+        },
+        {
+            "name": "release",
+            "displayName": "Release",
+            "description": "Optimized build with the default C compiler",
+            "inherits": [
+                "base"
+            ]
+        },
+        {
+            "name": "gcc-release",
+            "displayName": "GCC release",
+            "description": "Optimized build with GCC",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ]
+        },
+        {
+            "name": "clang-release",
+            "displayName": "Clang release",
+            "description": "Optimized build with Clang",
+            "inherits": [
+                "compiler-clang",
+                "base"
+            ]
+        },
+        {
+            "name": "limb",
+            "displayName": "32-bit limb products",
+            "description": "GCC release build that multiplies with 32-bit limbs even when unsigned _BitInt(128) exists",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_FORCE_LIMB_MULTIPLICATION": "ON"
+            }
+        },
+        {
+            "name": "scalar-gcc",
+            "displayName": "Strict ISO C23 (GCC)",
+            "description": "Portable code only: no SIMD kernel, no CPU query, -pedantic-errors",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_ENABLE_SIMD": "OFF",
+                "CMAKE_C_FLAGS": "-pedantic-errors"
+            }
+        },
+        {
+            "name": "scalar-clang",
+            "displayName": "Strict ISO C23 (Clang)",
+            "description": "Portable code only: no SIMD kernel, no CPU query, -pedantic-errors",
+            "inherits": [
+                "compiler-clang",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_ENABLE_SIMD": "OFF",
+                "CMAKE_C_FLAGS": "-pedantic-errors"
+            }
+        },
+        {
+            "name": "asan-gcc",
+            "displayName": "Sanitizers (GCC)",
+            "description": "Debug build with AddressSanitizer and UndefinedBehaviorSanitizer",
+            "inherits": [
+                "type-debug",
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_SANITIZERS": "address,undefined"
+            }
+        },
+        {
+            "name": "asan-clang",
+            "displayName": "Sanitizers (Clang)",
+            "description": "Debug build with AddressSanitizer and UndefinedBehaviorSanitizer",
+            "inherits": [
+                "type-debug",
+                "compiler-clang",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_SANITIZERS": "address,undefined"
+            }
+        },
+        {
+            "name": "coverage",
+            "displayName": "Coverage",
+            "description": "GCC debug build of the portable code with gcov instrumentation and a line coverage gate",
+            "inherits": [
+                "type-debug",
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_COVERAGE": "ON",
+                "XXH3_ENABLE_SIMD": "OFF"
+            }
+        },
+        {
+            "name": "analyzer",
+            "displayName": "GCC static analyzer",
+            "description": "Debug build compiled with -fanalyzer",
+            "inherits": [
+                "type-debug",
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_ANALYZER": "ON"
+            }
+        },
+        {
+            "name": "lint",
+            "displayName": "Static analysis database",
+            "description": "Clang debug build of every program, for clang-tidy and cppcheck",
+            "inherits": [
+                "type-debug",
+                "compiler-clang",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_REFERENCE_TESTS": "ON",
+                "XXH3_BUILD_BENCHMARKS": "ON"
+            }
+        },
+        {
+            "name": "valgrind",
+            "displayName": "Valgrind memcheck",
+            "description": "Every test runs under Valgrind memcheck",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_TEST_LAUNCHER": "valgrind;--error-exitcode=99;--leak-check=full;--errors-for-leak-kinds=all;--track-origins=yes;-q"
+            }
+        },
+        {
+            "name": "reference",
+            "displayName": "Reference comparison",
+            "description": "Compares every result with libxxhash and regenerates the golden vectors",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_REFERENCE_TESTS": "ON"
+            }
+        },
+        {
+            "name": "docs",
+            "displayName": "Documentation",
+            "description": "HTML documentation with Doxygen",
+            "inherits": [
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_BUILD_DOCS": "ON",
+                "XXH3_BUILD_TESTS": "OFF",
+                "XXH3_BUILD_EXAMPLES": "OFF",
+                "XXH3_INSTALL": "OFF"
+            }
+        },
+        {
+            "name": "bench",
+            "displayName": "Benchmarks",
+            "description": "GCC release build of the throughput benchmarks",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_BUILD_BENCHMARKS": "ON"
+            }
+        },
+        {
+            "name": "x86-sse2",
+            "displayName": "x86-64 SSE2 CPU (QEMU)",
+            "description": "Tests run on an emulated Nehalem CPU, which has SSE2 but no AVX2",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "CMAKE_TEST_LAUNCHER": "qemu-x86_64;-cpu;Nehalem"
+            }
+        },
+        {
+            "name": "x86-avx2",
+            "displayName": "x86-64 AVX2 CPU (QEMU)",
+            "description": "Tests run on an emulated Haswell CPU, which has AVX2 but no AVX-512",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "CMAKE_TEST_LAUNCHER": "qemu-x86_64;-cpu;Haswell-noTSX"
+            }
+        },
+        {
+            "name": "x86-avx512-skx",
+            "displayName": "x86-64 AVX-512 CPU (SDE Skylake-SP)",
+            "description": "Tests run on Skylake server CPU emulated by Intel SDE",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "CMAKE_TEST_LAUNCHER": "sde64;-skx;--"
+            }
+        },
+        {
+            "name": "x86-avx512-spr",
+            "displayName": "x86-64 AVX-512 CPU (SDE Sapphire Rapids)",
+            "description": "Tests run on a Sapphire Rapids CPU emulated by Intel SDE",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "CMAKE_TEST_LAUNCHER": "sde64;-spr;--"
+            }
+        },
+        {
+            "name": "aarch64-gcc",
+            "displayName": "AArch64 (GCC), QEMU",
+            "description": "Cross build tested under QEMU user mode",
+            "inherits": [
+                "base"
+            ],
+            "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-linux-gnu-gcc.cmake",
+            "cacheVariables": {
+                "XXH3_BUILD_BENCHMARKS": "ON",
+                "XXH3_REQUIRE_BACKENDS": "NEON;SVE2"
+            }
+        },
+        {
+            "name": "aarch64-clang",
+            "displayName": "AArch64 (Clang), QEMU",
+            "description": "Cross build tested under QEMU user mode",
+            "inherits": [
+                "base"
+            ],
+            "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-linux-gnu-clang.cmake",
+            "cacheVariables": {
+                "XXH3_BUILD_BENCHMARKS": "ON",
+                "XXH3_REQUIRE_BACKENDS": "NEON;SVE2"
+            }
+        },
+        {
+            "name": "riscv64-clang",
+            "displayName": "RV64 (Clang), QEMU",
+            "description": "Cross build tested under QEMU user mode",
+            "inherits": [
+                "base"
+            ],
+            "toolchainFile": "${sourceDir}/cmake/toolchains/riscv64-linux-gnu-clang.cmake",
+            "cacheVariables": {
+                "XXH3_BUILD_BENCHMARKS": "ON",
+                "XXH3_REQUIRE_BACKENDS": "RVV"
+            }
+        },
+        {
+            "name": "riscv64-gcc",
+            "displayName": "RV64 (GCC), QEMU",
+            "description": "Cross build tested under QEMU user mode",
+            "inherits": [
+                "base"
+            ],
+            "toolchainFile": "${sourceDir}/cmake/toolchains/riscv64-linux-gnu-gcc.cmake",
+            "cacheVariables": {
+                "XXH3_BUILD_BENCHMARKS": "ON",
+                "XXH3_REQUIRE_BACKENDS": "RVV"
+            }
+        },
+        {
+            "name": "s390x-clang",
+            "displayName": "s390x big-endian (Clang), QEMU",
+            "description": "Cross build tested under QEMU user mode",
+            "inherits": [
+                "base"
+            ],
+            "toolchainFile": "${sourceDir}/cmake/toolchains/s390x-linux-gnu-clang.cmake",
+            "cacheVariables": {
+                "XXH3_BUILD_BENCHMARKS": "ON"
+            }
+        },
+        {
+            "name": "i686-gcc",
+            "displayName": "32-bit x86 (GCC), QEMU",
+            "description": "Cross build tested under QEMU user mode",
+            "inherits": [
+                "base"
+            ],
+            "toolchainFile": "${sourceDir}/cmake/toolchains/i686-linux-gnu-gcc.cmake",
+            "cacheVariables": {
+                "XXH3_BUILD_BENCHMARKS": "ON"
+            }
+        },
+        {
+            "name": "i686-limb",
+            "displayName": "32-bit x86 (GCC), 32-bit limbs, QEMU",
+            "description": "Cross build that multiplies with 32-bit limbs",
+            "inherits": [
+                "base"
+            ],
+            "toolchainFile": "${sourceDir}/cmake/toolchains/i686-linux-gnu-gcc.cmake",
+            "cacheVariables": {
+                "XXH3_FORCE_LIMB_MULTIPLICATION": "ON"
+            }
+        },
+        {
+            "name": "release-x86_64",
+            "displayName": "Release package, x86-64",
+            "description": "Release build that must contain the SSE2, AVX2 and AVX-512 kernels",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_REQUIRE_BACKENDS": "SSE2;AVX2;AVX512"
+            }
+        },
+        {
+            "name": "release-aarch64",
+            "displayName": "Release package, AArch64",
+            "description": "Release build that must contain the NEON and SVE2 kernels",
+            "inherits": [
+                "compiler-gcc",
+                "base"
+            ],
+            "cacheVariables": {
+                "XXH3_REQUIRE_BACKENDS": "NEON;SVE2"
+            }
+        },
+        {
+            "name": "release-riscv64",
+            "displayName": "Release package, RV64",
+            "description": "Cross release build that must contain the RVV kernel, tested under QEMU",
+            "inherits": [
+                "base"
+            ],
+            "toolchainFile": "${sourceDir}/cmake/toolchains/riscv64-linux-gnu-clang.cmake",
+            "cacheVariables": {
+                "XXH3_REQUIRE_BACKENDS": "RVV"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "dev",
+            "configurePreset": "dev"
+        },
+        {
+            "name": "release",
+            "configurePreset": "release"
+        },
+        {
+            "name": "gcc-release",
+            "configurePreset": "gcc-release"
+        },
+        {
+            "name": "clang-release",
+            "configurePreset": "clang-release"
+        },
+        {
+            "name": "limb",
+            "configurePreset": "limb"
+        },
+        {
+            "name": "scalar-gcc",
+            "configurePreset": "scalar-gcc"
+        },
+        {
+            "name": "scalar-clang",
+            "configurePreset": "scalar-clang"
+        },
+        {
+            "name": "asan-gcc",
+            "configurePreset": "asan-gcc"
+        },
+        {
+            "name": "asan-clang",
+            "configurePreset": "asan-clang"
+        },
+        {
+            "name": "coverage",
+            "configurePreset": "coverage"
+        },
+        {
+            "name": "analyzer",
+            "configurePreset": "analyzer"
+        },
+        {
+            "name": "lint",
+            "configurePreset": "lint"
+        },
+        {
+            "name": "valgrind",
+            "configurePreset": "valgrind"
+        },
+        {
+            "name": "reference",
+            "configurePreset": "reference"
+        },
+        {
+            "name": "docs",
+            "configurePreset": "docs"
+        },
+        {
+            "name": "bench",
+            "configurePreset": "bench"
+        },
+        {
+            "name": "x86-sse2",
+            "configurePreset": "x86-sse2"
+        },
+        {
+            "name": "x86-avx2",
+            "configurePreset": "x86-avx2"
+        },
+        {
+            "name": "x86-avx512-skx",
+            "configurePreset": "x86-avx512-skx"
+        },
+        {
+            "name": "x86-avx512-spr",
+            "configurePreset": "x86-avx512-spr"
+        },
+        {
+            "name": "aarch64-gcc",
+            "configurePreset": "aarch64-gcc"
+        },
+        {
+            "name": "aarch64-clang",
+            "configurePreset": "aarch64-clang"
+        },
+        {
+            "name": "riscv64-clang",
+            "configurePreset": "riscv64-clang"
+        },
+        {
+            "name": "riscv64-gcc",
+            "configurePreset": "riscv64-gcc"
+        },
+        {
+            "name": "s390x-clang",
+            "configurePreset": "s390x-clang"
+        },
+        {
+            "name": "i686-gcc",
+            "configurePreset": "i686-gcc"
+        },
+        {
+            "name": "i686-limb",
+            "configurePreset": "i686-limb"
+        },
+        {
+            "name": "release-x86_64",
+            "configurePreset": "release-x86_64"
+        },
+        {
+            "name": "release-aarch64",
+            "configurePreset": "release-aarch64"
+        },
+        {
+            "name": "release-riscv64",
+            "configurePreset": "release-riscv64"
+        },
+        {
+            "name": "coverage-report",
+            "configurePreset": "coverage",
+            "targets": [
+                "coverage"
+            ]
+        },
+        {
+            "name": "docs-html",
+            "configurePreset": "docs",
+            "targets": [
+                "docs"
+            ]
+        },
+        {
+            "name": "bench-run",
+            "configurePreset": "bench",
+            "targets": [
+                "run_benchmarks"
+            ]
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "test-base",
+            "hidden": true,
+            "output": {
+                "outputOnFailure": true
+            },
+            "execution": {
+                "noTestsAction": "error",
+                "jobs": 4
+            }
+        },
+        {
+            "name": "dev",
+            "configurePreset": "dev",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "release",
+            "configurePreset": "release",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "gcc-release",
+            "configurePreset": "gcc-release",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "clang-release",
+            "configurePreset": "clang-release",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "limb",
+            "configurePreset": "limb",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "scalar-gcc",
+            "configurePreset": "scalar-gcc",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "scalar-clang",
+            "configurePreset": "scalar-clang",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "asan-gcc",
+            "configurePreset": "asan-gcc",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "asan-clang",
+            "configurePreset": "asan-clang",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "coverage",
+            "configurePreset": "coverage",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "valgrind",
+            "configurePreset": "valgrind",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "reference",
+            "configurePreset": "reference",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "x86-sse2",
+            "configurePreset": "x86-sse2",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "XXH3_TEST_REQUIRE_BACKENDS": "sse2"
+            }
+        },
+        {
+            "name": "x86-avx2",
+            "configurePreset": "x86-avx2",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "XXH3_TEST_REQUIRE_BACKENDS": "sse2,avx2"
+            }
+        },
+        {
+            "name": "x86-avx512-skx",
+            "configurePreset": "x86-avx512-skx",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "XXH3_TEST_REQUIRE_BACKENDS": "sse2,avx2,avx512"
+            }
+        },
+        {
+            "name": "x86-avx512-spr",
+            "configurePreset": "x86-avx512-spr",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "XXH3_TEST_REQUIRE_BACKENDS": "sse2,avx2,avx512"
+            }
+        },
+        {
+            "name": "s390x-clang",
+            "configurePreset": "s390x-clang",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "i686-gcc",
+            "configurePreset": "i686-gcc",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "i686-limb",
+            "configurePreset": "i686-limb",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "release-x86_64",
+            "configurePreset": "release-x86_64",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "release-aarch64",
+            "configurePreset": "release-aarch64",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "release-riscv64",
+            "configurePreset": "release-riscv64",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,vlen=256",
+                "XXH3_TEST_REQUIRE_BACKENDS": "rvv"
+            }
+        },
+        {
+            "name": "aarch64-gcc-neon",
+            "configurePreset": "aarch64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve=off",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon"
+            }
+        },
+        {
+            "name": "aarch64-gcc-sve128",
+            "configurePreset": "aarch64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=16",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "aarch64-gcc-sve256",
+            "configurePreset": "aarch64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=32",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "aarch64-gcc-sve384",
+            "configurePreset": "aarch64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=48",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "aarch64-gcc-sve512",
+            "configurePreset": "aarch64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=64",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "aarch64-gcc-sve2048",
+            "configurePreset": "aarch64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=256",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "aarch64-clang-neon",
+            "configurePreset": "aarch64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve=off",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon"
+            }
+        },
+        {
+            "name": "aarch64-clang-sve128",
+            "configurePreset": "aarch64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=16",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "aarch64-clang-sve256",
+            "configurePreset": "aarch64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=32",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "aarch64-clang-sve384",
+            "configurePreset": "aarch64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=48",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "aarch64-clang-sve512",
+            "configurePreset": "aarch64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=64",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "aarch64-clang-sve2048",
+            "configurePreset": "aarch64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,sve-default-vector-length=256",
+                "XXH3_TEST_REQUIRE_BACKENDS": "neon,sve2"
+            }
+        },
+        {
+            "name": "riscv64-clang-novector",
+            "configurePreset": "riscv64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,v=false"
+            }
+        },
+        {
+            "name": "riscv64-clang-vlen128",
+            "configurePreset": "riscv64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,vlen=128",
+                "XXH3_TEST_REQUIRE_BACKENDS": "rvv"
+            }
+        },
+        {
+            "name": "riscv64-clang-vlen256",
+            "configurePreset": "riscv64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,vlen=256",
+                "XXH3_TEST_REQUIRE_BACKENDS": "rvv"
+            }
+        },
+        {
+            "name": "riscv64-clang-vlen512",
+            "configurePreset": "riscv64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,vlen=512",
+                "XXH3_TEST_REQUIRE_BACKENDS": "rvv"
+            }
+        },
+        {
+            "name": "riscv64-clang-vlen1024",
+            "configurePreset": "riscv64-clang",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,vlen=1024",
+                "XXH3_TEST_REQUIRE_BACKENDS": "rvv"
+            }
+        },
+        {
+            "name": "riscv64-gcc-novector",
+            "configurePreset": "riscv64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,v=false"
+            }
+        },
+        {
+            "name": "riscv64-gcc-vlen128",
+            "configurePreset": "riscv64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,vlen=128",
+                "XXH3_TEST_REQUIRE_BACKENDS": "rvv"
+            }
+        },
+        {
+            "name": "riscv64-gcc-vlen256",
+            "configurePreset": "riscv64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,vlen=256",
+                "XXH3_TEST_REQUIRE_BACKENDS": "rvv"
+            }
+        },
+        {
+            "name": "riscv64-gcc-vlen512",
+            "configurePreset": "riscv64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,vlen=512",
+                "XXH3_TEST_REQUIRE_BACKENDS": "rvv"
+            }
+        },
+        {
+            "name": "riscv64-gcc-vlen1024",
+            "configurePreset": "riscv64-gcc",
+            "inherits": [
+                "test-base"
+            ],
+            "environment": {
+                "QEMU_CPU": "max,vlen=1024",
+                "XXH3_TEST_REQUIRE_BACKENDS": "rvv"
+            }
+        }
+    ],
+    "packagePresets": [
+        {
+            "name": "release-x86_64",
+            "configurePreset": "release-x86_64",
+            "generators": [
+                "TGZ"
+            ],
+            "packageDirectory": "${sourceDir}/build/packages"
+        },
+        {
+            "name": "release-aarch64",
+            "configurePreset": "release-aarch64",
+            "generators": [
+                "TGZ"
+            ],
+            "packageDirectory": "${sourceDir}/build/packages"
+        },
+        {
+            "name": "release-riscv64",
+            "configurePreset": "release-riscv64",
+            "generators": [
+                "TGZ"
+            ],
+            "packageDirectory": "${sourceDir}/build/packages"
+        }
+    ],
+    "workflowPresets": [
+        {
+            "name": "ci-gcc-release",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "gcc-release"
+                },
+                {
+                    "type": "build",
+                    "name": "gcc-release"
+                },
+                {
+                    "type": "test",
+                    "name": "gcc-release"
+                }
+            ]
+        },
+        {
+            "name": "ci-clang-release",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "clang-release"
+                },
+                {
+                    "type": "build",
+                    "name": "clang-release"
+                },
+                {
+                    "type": "test",
+                    "name": "clang-release"
+                }
+            ]
+        },
+        {
+            "name": "ci-limb",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "limb"
+                },
+                {
+                    "type": "build",
+                    "name": "limb"
+                },
+                {
+                    "type": "test",
+                    "name": "limb"
+                }
+            ]
+        },
+        {
+            "name": "ci-scalar-gcc",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "scalar-gcc"
+                },
+                {
+                    "type": "build",
+                    "name": "scalar-gcc"
+                },
+                {
+                    "type": "test",
+                    "name": "scalar-gcc"
+                }
+            ]
+        },
+        {
+            "name": "ci-scalar-clang",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "scalar-clang"
+                },
+                {
+                    "type": "build",
+                    "name": "scalar-clang"
+                },
+                {
+                    "type": "test",
+                    "name": "scalar-clang"
+                }
+            ]
+        },
+        {
+            "name": "ci-asan-gcc",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "asan-gcc"
+                },
+                {
+                    "type": "build",
+                    "name": "asan-gcc"
+                },
+                {
+                    "type": "test",
+                    "name": "asan-gcc"
+                }
+            ]
+        },
+        {
+            "name": "ci-asan-clang",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "asan-clang"
+                },
+                {
+                    "type": "build",
+                    "name": "asan-clang"
+                },
+                {
+                    "type": "test",
+                    "name": "asan-clang"
+                }
+            ]
+        },
+        {
+            "name": "ci-valgrind",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "valgrind"
+                },
+                {
+                    "type": "build",
+                    "name": "valgrind"
+                },
+                {
+                    "type": "test",
+                    "name": "valgrind"
+                }
+            ]
+        },
+        {
+            "name": "ci-reference",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "reference"
+                },
+                {
+                    "type": "build",
+                    "name": "reference"
+                },
+                {
+                    "type": "test",
+                    "name": "reference"
+                }
+            ]
+        },
+        {
+            "name": "ci-x86-sse2",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "x86-sse2"
+                },
+                {
+                    "type": "build",
+                    "name": "x86-sse2"
+                },
+                {
+                    "type": "test",
+                    "name": "x86-sse2"
+                }
+            ]
+        },
+        {
+            "name": "ci-x86-avx2",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "x86-avx2"
+                },
+                {
+                    "type": "build",
+                    "name": "x86-avx2"
+                },
+                {
+                    "type": "test",
+                    "name": "x86-avx2"
+                }
+            ]
+        },
+        {
+            "name": "ci-x86-avx512-skx",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "x86-avx512-skx"
+                },
+                {
+                    "type": "build",
+                    "name": "x86-avx512-skx"
+                },
+                {
+                    "type": "test",
+                    "name": "x86-avx512-skx"
+                }
+            ]
+        },
+        {
+            "name": "ci-x86-avx512-spr",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "x86-avx512-spr"
+                },
+                {
+                    "type": "build",
+                    "name": "x86-avx512-spr"
+                },
+                {
+                    "type": "test",
+                    "name": "x86-avx512-spr"
+                }
+            ]
+        },
+        {
+            "name": "ci-s390x-clang",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "s390x-clang"
+                },
+                {
+                    "type": "build",
+                    "name": "s390x-clang"
+                },
+                {
+                    "type": "test",
+                    "name": "s390x-clang"
+                }
+            ]
+        },
+        {
+            "name": "ci-i686-gcc",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "i686-gcc"
+                },
+                {
+                    "type": "build",
+                    "name": "i686-gcc"
+                },
+                {
+                    "type": "test",
+                    "name": "i686-gcc"
+                }
+            ]
+        },
+        {
+            "name": "ci-i686-limb",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "i686-limb"
+                },
+                {
+                    "type": "build",
+                    "name": "i686-limb"
+                },
+                {
+                    "type": "test",
+                    "name": "i686-limb"
+                }
+            ]
+        },
+        {
+            "name": "ci-aarch64-gcc",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "aarch64-gcc"
+                },
+                {
+                    "type": "build",
+                    "name": "aarch64-gcc"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-gcc-neon"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-gcc-sve128"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-gcc-sve256"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-gcc-sve384"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-gcc-sve512"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-gcc-sve2048"
+                }
+            ]
+        },
+        {
+            "name": "ci-aarch64-clang",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "aarch64-clang"
+                },
+                {
+                    "type": "build",
+                    "name": "aarch64-clang"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-clang-neon"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-clang-sve128"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-clang-sve256"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-clang-sve384"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-clang-sve512"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-clang-sve2048"
+                }
+            ]
+        },
+        {
+            "name": "ci-riscv64-clang",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "riscv64-clang"
+                },
+                {
+                    "type": "build",
+                    "name": "riscv64-clang"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-clang-novector"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-clang-vlen128"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-clang-vlen256"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-clang-vlen512"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-clang-vlen1024"
+                }
+            ]
+        },
+        {
+            "name": "ci-riscv64-gcc",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "riscv64-gcc"
+                },
+                {
+                    "type": "build",
+                    "name": "riscv64-gcc"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-gcc-novector"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-gcc-vlen128"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-gcc-vlen256"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-gcc-vlen512"
+                },
+                {
+                    "type": "test",
+                    "name": "riscv64-gcc-vlen1024"
+                }
+            ]
+        },
+        {
+            "name": "ci-coverage",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "coverage"
+                },
+                {
+                    "type": "build",
+                    "name": "coverage"
+                },
+                {
+                    "type": "test",
+                    "name": "coverage"
+                },
+                {
+                    "type": "build",
+                    "name": "coverage-report"
+                }
+            ]
+        },
+        {
+            "name": "ci-analyzer",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "analyzer"
+                },
+                {
+                    "type": "build",
+                    "name": "analyzer"
+                }
+            ]
+        },
+        {
+            "name": "ci-lint",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "lint"
+                },
+                {
+                    "type": "build",
+                    "name": "lint"
+                }
+            ]
+        },
+        {
+            "name": "ci-docs",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "docs"
+                },
+                {
+                    "type": "build",
+                    "name": "docs-html"
+                }
+            ]
+        },
+        {
+            "name": "ci-bench",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "bench"
+                },
+                {
+                    "type": "build",
+                    "name": "bench"
+                },
+                {
+                    "type": "build",
+                    "name": "bench-run"
+                }
+            ]
+        },
+        {
+            "name": "ci-release-x86_64",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "release-x86_64"
+                },
+                {
+                    "type": "build",
+                    "name": "release-x86_64"
+                },
+                {
+                    "type": "test",
+                    "name": "release-x86_64"
+                },
+                {
+                    "type": "package",
+                    "name": "release-x86_64"
+                }
+            ]
+        },
+        {
+            "name": "ci-release-aarch64",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "release-aarch64"
+                },
+                {
+                    "type": "build",
+                    "name": "release-aarch64"
+                },
+                {
+                    "type": "test",
+                    "name": "release-aarch64"
+                },
+                {
+                    "type": "package",
+                    "name": "release-aarch64"
+                }
+            ]
+        },
+        {
+            "name": "ci-release-riscv64",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "release-riscv64"
+                },
+                {
+                    "type": "build",
+                    "name": "release-riscv64"
+                },
+                {
+                    "type": "test",
+                    "name": "release-riscv64"
+                },
+                {
+                    "type": "package",
+                    "name": "release-riscv64"
+                }
+            ]
+        }
+    ]
+}
