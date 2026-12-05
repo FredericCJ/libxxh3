@@ -10,7 +10,7 @@ layout are retained from the preceding C23/AVX2 version.
 checked against xxHash 0.8.3; the NEON, SVE2 and RVV kernel translation units
 were cross-compiled for their actual ISAs, but have not been executed or
 linked into target Linux applications in the development environment. See
-[VALIDATION.md](VALIDATION.md) for exact scope. No third-party implementation
+[doc/validation.md](doc/validation.md) for exact scope. No third-party implementation
 or binary is bundled, and xxHash is needed only for optional reference tests.
 
 ## Quick start
@@ -55,7 +55,7 @@ requirement. The public header is a C23 header, not a C++ interface.
 ## API
 
 ```c
-#include "xxh3_c23.h"
+#include <libxxh3/xxh3.h>
 #include <stdio.h>
 
 int main(void)
@@ -171,8 +171,8 @@ ctest --test-dir build-scalar --output-on-failure
 Manual strict C23-only compilation:
 
 ```sh
-cc -std=c23 -O3 -pedantic-errors -Wall -Wextra \
-    xxh3_c23.c xxh3_dispatch.c example.c -o example
+cc -std=c23 -O3 -pedantic-errors -Wall -Wextra -Iinc -Isrc \
+    src/xxh3_core.c src/xxh3_dispatch.c example/example_main.c -o example
 ```
 
 The scalar-only build uses the standard C library exclusively. SIMD code and
@@ -239,7 +239,7 @@ compute expected accumulator and secret values for 12,000 cases per SIMD
 backend. Optional reference tests compare one-shot and streaming digests,
 seeded and custom-secret operation, unaligned/overlapping data and secret,
 canonical serialization and seed-derived secrets against installed xxHash.
-See `VALIDATION.md` for the actual executions, not just test intentions.
+See `doc/validation.md` for the actual executions, not just test intentions.
 
 ## Benchmark
 
@@ -256,17 +256,18 @@ always check the backend printed by the program. The benchmark measures
 process CPU time using `clock()` and reports the median of three trials,
 with separate one-shot and 4 KiB streaming measurements. It repeatedly hashes
 in-memory data, so its reported throughput is not a storage or memory-bandwidth
-benchmark. The included `benchmark_results.csv` is the actual x86-64 run.
+benchmark. Results are not committed; run the benchmark to produce them.
 
 ## Files
 
-- `xxh3_c23.h`, `xxh3_c23.c`: public API and ISO C23 scalar algorithm.
-- `xxh3_dispatch.c`, `xxh3_backend_internal.h`: private dispatch contract.
-- `xxh3_{sse2,avx2,avx512,neon,sve2,rvv}.c`: six independent SIMD backends.
-- `CMakeLists.txt`, `cmake/xxh3_c23Config.cmake.in`: build/install configuration.
-- `example.c`, `benchmark.c`: standalone example and benchmark.
-- `test_xxh3_c23.c`, `test_vectors.inc`, `test_backend.c`, `test_reference.c`: tests.
-- `VALIDATION.md`, `benchmark_results.csv`: actual results and limitations.
+- `inc/libxxh3/xxh3.h`, `src/xxh3_core.c`: public API and ISO C23 scalar algorithm.
+- `src/xxh3_dispatch.c`, `src/xxh3_dispatch.h`: private dispatch contract.
+- `src/{x86,arm,riscv}/*_xxh3.c`: six independent SIMD backends.
+- `CMakeLists.txt`, `cmake/libxxh3Config.cmake.in`: build/install configuration.
+- `example/example_main.c`, `bench/bench_main.c`: standalone example and benchmark.
+- `test/regression_main.c`, `test/golden_vectors.inc`, `test/kernel_main.c`,
+  `test/reference_main.c`: tests.
+- `doc/validation.md`: actual results and limitations.
 
 ## Technical references
 

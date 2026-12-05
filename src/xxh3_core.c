@@ -4,13 +4,13 @@
  * The algorithm constants and default secret are normative format data.
  * Scalar-only builds require no compiler extensions. Optional SIMD support
  * is isolated in backend translation units and selected at runtime. */
-#include "xxh3_c23.h"
+#include "libxxh3/xxh3.h"
 
 #include <assert.h>
 #include <limits.h>
 #include <string.h>
 
-#include "xxh3_backend_internal.h"
+#include "xxh3_dispatch.h"
 
 typedef unsigned _BitInt(32) word32;
 typedef unsigned _BitInt(8) octet;

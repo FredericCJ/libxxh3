@@ -1,7 +1,7 @@
 /* Baseline-ISA dispatch. Scalar-only builds use ISO C23 exclusively.
  * No feature result is cached by this library and no SIMD instruction is
  * executed here. Do not enable optional ISAs globally. */
-#include "xxh3_backend_internal.h"
+#include "xxh3_dispatch.h"
 
 #if defined(XXH3_ENABLE_SSE2) || defined(XXH3_ENABLE_AVX2) || defined(XXH3_ENABLE_AVX512)
 #if !defined(__x86_64__) || !defined(__GNUC__) || defined(__AVX__)

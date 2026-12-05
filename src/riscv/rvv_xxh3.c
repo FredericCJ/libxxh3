@@ -1,6 +1,6 @@
 /* RV64 V 1.0 backend, vector-length agnostic. Use byte-element loads/stores
  * so input and secret need not satisfy the alignment of a 64-bit element. */
-#include "xxh3_backend_internal.h"
+#include "xxh3_dispatch.h"
 #include <riscv_vector.h>
 #include <limits.h>
 

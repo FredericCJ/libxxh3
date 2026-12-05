@@ -1,7 +1,7 @@
-/* SSE2 XXH3 backend. Compile this translation unit only for its
+/* NEON XXH3 backend. Compile this translation unit only for its
  * required ISA. It contains no initialization or feature detection. */
-#include "xxh3_backend_internal.h"
-#include <immintrin.h>
+#include "xxh3_dispatch.h"
+#include <arm_neon.h>
 #include <limits.h>
 #include <string.h>
 
@@ -10,39 +10,38 @@
 #endif
 static_assert(CHAR_BIT == 8);
 static_assert(sizeof(xxh3_word64) == 8);
-static_assert(sizeof(__m128i) == 16);
+static_assert(sizeof(uint64x2_t) == 16);
 
-static inline __m128i load_vector(const void *source)
+static inline uint64x2_t load_vector(const void *source)
 {
-    __m128i value;
+    uint64x2_t value;
     memcpy(&value, source, sizeof value);
     return value;
 }
 
-static inline void store_vector(void *destination, __m128i value)
+static inline void store_vector(void *destination, uint64x2_t value)
 {
     memcpy(destination, &value, sizeof value);
 }
 
-static inline __m128i accumulate_lanes(__m128i accumulator,
+static inline uint64x2_t accumulate_lanes(uint64x2_t accumulator,
     const unsigned char *data, const unsigned char *secret)
 {
-    const __m128i data_words = load_vector(data);
-    const __m128i keyed_words = _mm_xor_si128(data_words, load_vector(secret));
-    const __m128i products = _mm_mul_epu32(keyed_words, _mm_srli_epi64(keyed_words, 32));
-    /* Swap adjacent 64-bit words inside each 128-bit sublane. */
-    const __m128i swapped_words = _mm_shuffle_epi32(data_words, 0x4e);
-    return _mm_add_epi64(_mm_add_epi64(accumulator, swapped_words), products);
+    const uint64x2_t data_words = load_vector(data);
+    const uint64x2_t keyed_words = veorq_u64(data_words, load_vector(secret));
+    const uint64x2_t products = vmull_u32(vmovn_u64(keyed_words), vshrn_n_u64(keyed_words, 32));
+    const uint64x2_t swapped_words = vextq_u64(data_words, data_words, 1);
+    return vaddq_u64(vaddq_u64(accumulator, swapped_words), products);
 }
 
-static inline __m128i scramble_lanes(__m128i accumulator, const unsigned char *secret)
+static inline uint64x2_t scramble_lanes(uint64x2_t accumulator, const unsigned char *secret)
 {
-    const __m128i prime = _mm_set1_epi64x(0x9e3779b1LL);
-    const __m128i mixed = _mm_xor_si128(_mm_xor_si128(accumulator,
-        _mm_srli_epi64(accumulator, 47)), load_vector(secret));
-    const __m128i low_products = _mm_mul_epu32(mixed, prime);
-    const __m128i high_products = _mm_mul_epu32(_mm_srli_epi64(mixed, 32), prime);
-    return _mm_add_epi64(low_products, _mm_slli_epi64(high_products, 32));
+    const uint32x2_t prime = vdup_n_u32(0x9e3779b1u);
+    const uint64x2_t mixed = veorq_u64(veorq_u64(accumulator,
+        vshrq_n_u64(accumulator, 47)), load_vector(secret));
+    const uint64x2_t low_products = vmull_u32(vmovn_u64(mixed), prime);
+    const uint64x2_t high_products = vmull_u32(vshrn_n_u64(mixed, 32), prime);
+    return vaddq_u64(low_products, vshlq_n_u64(high_products, 32));
 }
 
 /* Keep every accumulator vector live across stripes and secret blocks. */
@@ -52,10 +51,10 @@ static void accumulate(
     const unsigned char *secret, size_t secret_length,
     const unsigned char *last_stripe)
 {
-    __m128i lanes_0 = load_vector(accumulator + 0);
-    __m128i lanes_1 = load_vector(accumulator + 2);
-    __m128i lanes_2 = load_vector(accumulator + 4);
-    __m128i lanes_3 = load_vector(accumulator + 6);
+    uint64x2_t lanes_0 = load_vector(accumulator + 0);
+    uint64x2_t lanes_1 = load_vector(accumulator + 2);
+    uint64x2_t lanes_2 = load_vector(accumulator + 4);
+    uint64x2_t lanes_3 = load_vector(accumulator + 6);
     const size_t stripes_per_block = (secret_length - 64) / 8;
     size_t position = *stripe_index;
     while (stripe_count != 0) {
@@ -99,13 +98,13 @@ static void derive_secret(unsigned char destination[static XXH3_DEFAULT_SECRET_L
     const unsigned char base_secret[static XXH3_DEFAULT_SECRET_LENGTH], xxh3_word64 seed)
 {
     const xxh3_word64 seed_lanes[2] = {seed, -seed};
-    const __m128i seed_vector = load_vector(seed_lanes);
+    const uint64x2_t seed_vector = load_vector(seed_lanes);
     for (size_t offset = 0; offset < XXH3_DEFAULT_SECRET_LENGTH; offset += 16) {
         store_vector(destination + offset,
-            _mm_add_epi64(load_vector(base_secret + offset), seed_vector));
+            vaddq_u64(load_vector(base_secret + offset), seed_vector));
     }
 }
 
-const xxh3_backend_operations xxh3_sse2_operations = {
-    .kind = XXH3_BACKEND_SSE2, .accumulate = accumulate, .derive_secret = derive_secret
+const xxh3_backend_operations xxh3_neon_operations = {
+    .kind = XXH3_BACKEND_NEON, .accumulate = accumulate, .derive_secret = derive_secret
 };

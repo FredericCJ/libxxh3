@@ -1,7 +1,7 @@
 #ifndef XXH3_BACKEND_INTERNAL_H
 #define XXH3_BACKEND_INTERNAL_H
 
-#include "xxh3_c23.h"
+#include "libxxh3/xxh3.h"
 
 /* Private interface: dispatch is the only production caller. Backends must
  * preserve the regular stripe index and must not scramble after last_stripe.

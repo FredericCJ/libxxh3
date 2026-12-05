@@ -1,6 +1,6 @@
 /* AArch64 SVE2, vector-length agnostic. Byte loads avoid alignment and
  * effective-type assumptions. Each chunk contains complete adjacent pairs. */
-#include "xxh3_backend_internal.h"
+#include "xxh3_dispatch.h"
 #include <arm_sve.h>
 #include <limits.h>
 

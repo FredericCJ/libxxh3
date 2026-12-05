@@ -1,7 +1,7 @@
 /* Direct, independent kernel oracle: arbitrary starting accumulator values,
  * stripe indices, custom-secret lengths, unaligned input/secret, no regular
  * stripes, and optional overlapping final stripes. No third-party dependency. */
-#include "xxh3_backend_internal.h"
+#include "xxh3_dispatch.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

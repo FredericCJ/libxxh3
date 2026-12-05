@@ -1,6 +1,6 @@
 /* Standard C23 benchmark. Measures process CPU time using clock().
  * Compare two separately built executables with identical flags and input. */
-#include "xxh3_c23.h"
+#include "libxxh3/xxh3.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>

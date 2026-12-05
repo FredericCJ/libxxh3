@@ -2,7 +2,7 @@
  * Neither the implementation nor the standalone tests depend on it. */
 #define XXH_STATIC_LINKING_ONLY
 #include <xxhash.h>
-#include "xxh3_c23.h"
+#include "libxxh3/xxh3.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

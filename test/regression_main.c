@@ -1,5 +1,5 @@
 /* Standard-library-only conformance regression test. No xxHash dependency. */
-#include "xxh3_c23.h"
+#include "libxxh3/xxh3.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,7 +21,7 @@ typedef struct {
 } test_vector;
 
 static const test_vector vectors[] = {
-#include "test_vectors.inc"
+#include "golden_vectors.inc"
 };
 
 static xxh3_word64 comparisons;

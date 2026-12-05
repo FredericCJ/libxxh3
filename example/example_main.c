@@ -1,4 +1,4 @@
-#include "xxh3_c23.h"
+#include "libxxh3/xxh3.h"
 #include <stdio.h>
 #include <stdlib.h>
 
