@@ -1,211 +1,592 @@
-/* Standard-library-only conformance regression test. No xxHash dependency. */
-#include "libxxh3/xxh3.h"
+/*
+ * SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) 2026 FredericCJF
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at mozilla.org/MPL/2.0/.
+ */
 
+/**
+ * @file
+ * @brief Regression test of the public interface against golden vectors.
+ *
+ * @details Usage: regression_main [BACKEND]
+ *
+ * Without argument, the program checks that the library selected the
+ * preferred available backend. With a backend name, it checks that a
+ * library built with XXH3_TEST_FORCE_BACKEND uses that backend, and exits
+ * with #TEST_EXIT_SKIP when the processor lacks it (unless the run
+ * requires it, see test_support.h).
+ *
+ * For every golden vector it then checks:
+ * - both widths in one call, from the pattern buffer, and from heap copies
+ *   of the exact input and secret sizes, so that sanitizers and Valgrind
+ *   catch any read past either buffer;
+ * - streaming with ten chunk sizes around the stripe and short-input
+ *   limits, and with a first piece of 1, 17 or 64 octets that is still
+ *   buffered when the stream switches to the long-input algorithm,
+ *   comparing every intermediate digest with the one-shot hash of the same
+ *   prefix, and the digests of a copied stream.
+ * It finally checks canonical forms and secret derivation.
+ *
+ * Deviation DEV-07: host program; it uses stdio, stdlib and the heap.
+ */
+
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum {
-    DEFAULT_MODE, SEEDED_MODE, CUSTOM_MODE, COMBINED_MODE
-} test_mode;
+#include "golden_vectors.h"
+#include "libxxh3/xxh3.h"
+#include "libxxh3/xxh3_backend.h"
+#include "libxxh3/xxh3_stream.h"
+#include "test_support.h"
 
-typedef struct {
-    size_t length;
-    size_t data_offset;
-    test_mode mode;
-    size_t secret_length;
-    xxh3_word64 seed;
-    xxh3_word64 expected64;
-    xxh3_word64 expected128_low;
-    xxh3_word64 expected128_high;
-} test_vector;
-
-static const test_vector vectors[] = {
-#include "golden_vectors.inc"
-};
-
-static xxh3_word64 comparisons;
-
-static void fail(size_t vector_index, const char *phase)
+/** Outcome of the backend check. */
+typedef enum
 {
-    fprintf(stderr, "FAIL: vector %zu, length %zu, mode %d, %s\n",
-            vector_index, vectors[vector_index].length,
-            (int)vectors[vector_index].mode, phase);
-    exit(EXIT_FAILURE);
-}
+    SELECTION_RUN,  /**< Run the checks. */
+    SELECTION_SKIP, /**< The backend is not available here. */
+    SELECTION_FAIL  /**< Wrong backend or bad usage. */
+} selection_t;
 
-static bool matches128(xxh3_digest128 left, xxh3_digest128 right)
-{
-    return left.low == right.low && left.high == right.high;
-}
+/** Chunk sizes of the streaming checks. */
+static size_t const g_chunk_sizes[] = { 1U,   3U,   63U,  64U,   65U,
+                                        239U, 240U, 241U, 1024U, 4096U };
 
-static xxh3_digest128 expected128(const test_vector *vector)
-{
-    return (xxh3_digest128){ vector->expected128_low, vector->expected128_high };
-}
+/** Sizes of a first update followed by chunks of #REGRESSION_LONG_CHUNK. */
+static size_t const g_first_sizes[] = { 1U, 17U, 64U };
 
-static void one_shot(const test_vector *vector, const unsigned char *data,
-                     const unsigned char *secret, xxh3_word64 *digest64,
-                     xxh3_digest128 *digest128)
+/** Chunk size that follows a first update of g_first_sizes. */
+#define REGRESSION_LONG_CHUNK (4096U)
+
+static selection_t check_selection (int argc, char * argv[]);
+static bool        hash_one_shot (golden_vector_t const * p_vector,
+                                  size_t                  length,
+                                  xxh3_byte_t const *     p_data,
+                                  xxh3_byte_t const *     p_secret,
+                                  xxh3_u64_t *            p_hash64,
+                                  xxh3_hash128_t *        p_hash128);
+static bool        init_stream (xxh3_stream_t *         p_stream,
+                                golden_vector_t const * p_vector,
+                                xxh3_byte_t const *     p_secret);
+static void        check_one_shot (size_t              index,
+                                   xxh3_byte_t const * p_input,
+                                   xxh3_byte_t const * p_secret);
+static void        check_exact_extent (size_t              index,
+                                       xxh3_byte_t const * p_input,
+                                       xxh3_byte_t const * p_secret);
+static void        check_digests (xxh3_stream_t const * p_stream,
+                                  xxh3_u64_t            hash64,
+                                  xxh3_hash128_t        hash128,
+                                  size_t                index);
+static void        check_streaming (size_t              index,
+                                    size_t              first_size,
+                                    size_t              chunk_size,
+                                    xxh3_byte_t const * p_input,
+                                    xxh3_byte_t const * p_secret);
+static void        check_canonical (void);
+static void        check_derived_secret (xxh3_byte_t const * p_input);
+
+/**
+ * @brief Check the golden vectors in one call, from exact-size copies and
+ *        streamed in chunks of several sizes.
+ *
+ * @param[in] argc Argument count.
+ * @param[in] argv Arguments: none for the automatic selection, or the
+ *                 name of the backend that must be active.
+ *
+ * @return EXIT_SUCCESS when every vector matches, TEST_EXIT_SKIP when the
+ *         named backend cannot run and is not required, else
+ *         EXIT_FAILURE.
+ */
+int main (int argc, char * argv[])
 {
-    switch (vector->mode) {
-    case DEFAULT_MODE:
-        *digest64 = xxh3_hash64(data, vector->length);
-        *digest128 = xxh3_hash128(data, vector->length);
-        break;
-    case SEEDED_MODE:
-        *digest64 = xxh3_hash64_seeded(data, vector->length, vector->seed);
-        *digest128 = xxh3_hash128_seeded(data, vector->length, vector->seed);
-        break;
-    case CUSTOM_MODE:
-        *digest64 = xxh3_hash64_secret(data, vector->length, secret, vector->secret_length);
-        *digest128 = xxh3_hash128_secret(data, vector->length, secret, vector->secret_length);
-        break;
-    case COMBINED_MODE:
-        *digest64 = xxh3_hash64_secret_seeded(data, vector->length, secret,
-                                             vector->secret_length, vector->seed);
-        *digest128 = xxh3_hash128_secret_seeded(data, vector->length, secret,
-                                               vector->secret_length, vector->seed);
-        break;
+    int               status    = EXIT_FAILURE;
+    selection_t const selection = check_selection(argc, argv);
+
+    if (SELECTION_SKIP == selection)
+    {
+        status = TEST_EXIT_SKIP;
     }
-}
+    else if (SELECTION_RUN == selection)
+    {
+        size_t const count  = golden_vector_count();
+        size_t const chunks = sizeof(g_chunk_sizes) / sizeof(g_chunk_sizes[0U]);
+        size_t const firsts = sizeof(g_first_sizes) / sizeof(g_first_sizes[0U]);
+        xxh3_byte_t  input[TEST_GOLDEN_INPUT_SIZE]          = { 0 };
+        xxh3_byte_t  secret[TEST_GOLDEN_SECRET_BUFFER_SIZE] = { 0 };
+        xxh3_byte_t const * p_key = &secret[TEST_GOLDEN_SECRET_OFFSET];
 
-static void initialize_stream(xxh3_stream *state, const test_vector *vector,
-                              const unsigned char *secret)
-{
-    switch (vector->mode) {
-    case DEFAULT_MODE: xxh3_stream_init(state); break;
-    case SEEDED_MODE: xxh3_stream_init_seeded(state, vector->seed); break;
-    case CUSTOM_MODE: xxh3_stream_init_secret(state, secret, vector->secret_length); break;
-    case COMBINED_MODE:
-        xxh3_stream_init_secret_seeded(state, secret, vector->secret_length, vector->seed);
-        break;
-    }
-}
+        test_golden_input(input);
+        test_golden_secret(secret);
 
-static void verify_stream(size_t vector_index, const xxh3_stream *state)
-{
-    const test_vector *vector = &vectors[vector_index];
-    if (xxh3_stream_digest64(state) != vector->expected64 ||
-        !matches128(xxh3_stream_digest128(state), expected128(vector))) {
-        fail(vector_index, "stream digest");
-    }
-    ++comparisons;
-}
+        for (size_t index = 0U; index < count; index++)
+        {
+            check_one_shot(index, input, p_key);
+            check_exact_extent(index, input, p_key);
 
-int main(int argc, char *argv[])
-{
-    const xxh3_backend active = xxh3_backend_active();
-    if (argc == 2) {
-        bool recognized = false;
-        for (int index = XXH3_BACKEND_SCALAR; index <= XXH3_BACKEND_RVV; ++index) {
-            const xxh3_backend expected_backend = (xxh3_backend)index;
-            if (strcmp(argv[1], xxh3_backend_name(expected_backend)) != 0) continue;
-            recognized = true;
-            if (!xxh3_backend_available(expected_backend)) {
-                printf("SKIP: %s unavailable on this host\n", argv[1]);
-                return 77;
+            for (size_t chunk = 0U; chunk < chunks; chunk++)
+            {
+                check_streaming(index,
+                                g_chunk_sizes[chunk],
+                                g_chunk_sizes[chunk],
+                                input,
+                                p_key);
             }
-            if (active != expected_backend) {
-                fprintf(stderr, "FAIL: expected %s, got %s\n", argv[1], xxh3_backend_name(active));
-                return EXIT_FAILURE;
-            }
-        }
-        if (!recognized) return EXIT_FAILURE;
-    } else if (argc == 1) {
-        /* Independently verify the production dispatch priority. */
-        const xxh3_backend priority[] = {XXH3_BACKEND_AVX512, XXH3_BACKEND_AVX2,
-            XXH3_BACKEND_SSE2, XXH3_BACKEND_SVE2, XXH3_BACKEND_NEON,
-            XXH3_BACKEND_RVV, XXH3_BACKEND_SCALAR};
-        for (size_t index = 0; index < sizeof priority / sizeof priority[0]; ++index) {
-            if (xxh3_backend_available(priority[index])) {
-                if (active != priority[index]) return EXIT_FAILURE;
-                break;
+
+            for (size_t first = 0U; first < firsts; first++)
+            {
+                check_streaming(index,
+                                g_first_sizes[first],
+                                REGRESSION_LONG_CHUNK,
+                                input,
+                                p_key);
             }
         }
-    } else return EXIT_FAILURE;
-    if (!xxh3_backend_available(active)) return EXIT_FAILURE;
-    printf("Backend: %s\n", xxh3_backend_name(active));
-    static unsigned char input[4104];
-    static unsigned char secret[265];
-    typedef unsigned _BitInt(8) test_octet;
-    for (size_t index = 0; index < sizeof input; ++index) {
-        input[index] = (unsigned char)(test_octet)(index * 131u + (index / 8u) * 17u + 0x5au);
+
+        check_canonical();
+        check_derived_secret(input);
+        status = test_finish("regression");
     }
-    for (size_t index = 0; index < sizeof secret; ++index) {
-        secret[index] = (unsigned char)(test_octet)(index * 193u + (index / 4u) * 29u + 0x37u);
+    else
+    {
+        /* The failure was reported by check_selection(). */
     }
-    constexpr size_t chunk_sizes[] = {1, 3, 63, 64, 65, 239, 240, 241, 1024, 4096};
-    for (size_t index = 0; index < sizeof vectors / sizeof vectors[0]; ++index) {
-        const test_vector *vector = &vectors[index];
-        const unsigned char *data = input + vector->data_offset;
-        const unsigned char *key = secret + 3;
-        xxh3_word64 digest64 = 0;
-        xxh3_digest128 digest128 = {0, 0};
-        one_shot(vector, vector->length == 0 ? nullptr : data, key, &digest64, &digest128);
-        if (digest64 != vector->expected64 || !matches128(digest128, expected128(vector))) {
-            fail(index, "one-shot digest");
+
+    return status;
+}
+
+/**
+ * @brief Check the backend that the library selected.
+ *
+ * @param[in] argc Argument count of main().
+ * @param[in] argv Arguments of main().
+ *
+ * @return Whether to run, skip or fail.
+ */
+static selection_t check_selection (int argc, char * argv[])
+{
+    selection_t          selection = SELECTION_FAIL;
+    xxh3_backend_t const active    = xxh3_backend_active();
+    xxh3_backend_t       expected  = XXH3_BACKEND_SCALAR;
+    bool                 b_known   = false;
+
+    if (1 == argc)
+    {
+        /* The preferred backend is available by construction. */
+        expected = test_preferred_backend();
+        b_known  = true;
+    }
+    else if (2 == argc)
+    {
+        b_known = test_backend_from_name(argv[1], &expected);
+    }
+    else
+    {
+        b_known = false;
+    }
+
+    if (!b_known)
+    {
+        (void)fprintf(stderr, "usage: regression_main [BACKEND]\n");
+    }
+    else if (!xxh3_backend_is_available(expected))
+    {
+        if (test_backend_is_required(expected))
+        {
+            (void)printf("FAIL: required backend %s is not available\n",
+                         xxh3_backend_name(expected));
         }
-        ++comparisons;
-        /* Exact allocation extents make sanitizer runs sensitive to overreads. */
-        unsigned char *exact_data = vector->length == 0 ? nullptr : malloc(vector->length);
-        unsigned char *exact_key = vector->secret_length == 0 ? nullptr : malloc(vector->secret_length);
-        if ((vector->length != 0 && exact_data == nullptr) ||
-            (vector->secret_length != 0 && exact_key == nullptr)) return EXIT_FAILURE;
-        if (exact_data != nullptr) memcpy(exact_data, data, vector->length);
-        if (exact_key != nullptr) memcpy(exact_key, key, vector->secret_length);
-        one_shot(vector, exact_data, exact_key, &digest64, &digest128);
-        if (digest64 != vector->expected64 || !matches128(digest128, expected128(vector))) {
-            fail(index, "exact allocation extent");
-        }
-        free(exact_data);
-        free(exact_key);
-        ++comparisons;
-        for (size_t chunk_index = 0; chunk_index < sizeof chunk_sizes / sizeof chunk_sizes[0]; ++chunk_index) {
-            xxh3_stream state;
-            initialize_stream(&state, vector, key);
-            size_t offset = 0;
-            while (offset < vector->length) {
-                const size_t remaining = vector->length - offset;
-                const size_t amount = remaining < chunk_sizes[chunk_index] ? remaining : chunk_sizes[chunk_index];
-                xxh3_stream_update(&state, nullptr, 0);
-                xxh3_stream_update(&state, data + offset, amount);
-                offset += amount;
-                /* Check non-destructive snapshots against the one-shot path. */
-                test_vector prefix = *vector;
-                prefix.length = offset;
-                xxh3_word64 prefix64 = 0;
-                xxh3_digest128 prefix128 = {0, 0};
-                one_shot(&prefix, data, key, &prefix64, &prefix128);
-                if (xxh3_stream_digest64(&state) != prefix64 ||
-                    !matches128(xxh3_stream_digest128(&state), prefix128)) {
-                    fail(index, "intermediate snapshot");
-                }
-                ++comparisons;
-            }
-            verify_stream(index, &state);
-            const xxh3_stream copied_state = state;
-            verify_stream(index, &copied_state);
+        else
+        {
+            (void)printf("SKIP: backend %s is not available\n",
+                         xxh3_backend_name(expected));
+            selection = SELECTION_SKIP;
         }
     }
-    unsigned char canonical[16];
-    constexpr unsigned char expected[16] = {
-        0x01,0x23,0x45,0x67,0x89,0xab,0xcd,0xef,
-        0xfe,0xdc,0xba,0x98,0x76,0x54,0x32,0x10
+    else if (expected != active)
+    {
+        (void)printf("FAIL: active backend %s, expected %s\n",
+                     xxh3_backend_name(active),
+                     xxh3_backend_name(expected));
+    }
+    else
+    {
+        (void)printf("backend: %s\n", xxh3_backend_name(active));
+        selection = SELECTION_RUN;
+    }
+
+    return selection;
+}
+
+/**
+ * @brief Hash a prefix of a vector's input with the vector's variant.
+ *
+ * @param[in]  p_vector  Vector giving the variant, secret and seed.
+ * @param[in]  length    Number of input octets to hash.
+ * @param[in]  p_data    Input, or NULL when @p length is 0.
+ * @param[in]  p_secret  Secret of the variants that use one.
+ * @param[out] p_hash64  Receives the 64-bit hash.
+ * @param[out] p_hash128 Receives the 128-bit hash.
+ *
+ * @return true when both calls succeeded.
+ */
+static bool hash_one_shot (golden_vector_t const * p_vector,
+                           size_t                  length,
+                           xxh3_byte_t const *     p_data,
+                           xxh3_byte_t const *     p_secret,
+                           xxh3_u64_t *            p_hash64,
+                           xxh3_hash128_t *        p_hash128)
+{
+    size_t const     size      = p_vector->secret_size;
+    xxh3_u64_t const seed      = p_vector->seed;
+    xxh3_status_t    status64  = XXH3_STATUS_INVALID_STATE;
+    xxh3_status_t    status128 = XXH3_STATUS_INVALID_STATE;
+
+    /* clang-format off */
+    switch (p_vector->mode)
+    {
+        case GOLDEN_MODE_DEFAULT:
+            status64  = xxh3_hash64(p_data, length, p_hash64);
+            status128 = xxh3_hash128(p_data, length, p_hash128);
+        break;
+        case GOLDEN_MODE_SEEDED:
+            status64  = xxh3_hash64_seeded(p_data, length, seed, p_hash64);
+            status128 = xxh3_hash128_seeded(p_data, length, seed, p_hash128);
+        break;
+        case GOLDEN_MODE_SECRET:
+            status64  = xxh3_hash64_secret(
+                p_data, length, p_secret, size, p_hash64);
+            status128 = xxh3_hash128_secret(
+                p_data, length, p_secret, size, p_hash128);
+        break;
+        case GOLDEN_MODE_COMBINED:
+            status64  = xxh3_hash64_secret_seeded(
+                p_data, length, p_secret, size, seed, p_hash64);
+            status128 = xxh3_hash128_secret_seeded(
+                p_data, length, p_secret, size, seed, p_hash128);
+        break;
+        default:
+            /* An unknown variant leaves both statuses failed. */
+        break;
+    }
+    /* clang-format on */
+
+    return (XXH3_STATUS_OK == status64) && (XXH3_STATUS_OK == status128);
+}
+
+/**
+ * @brief Initialize a stream for a vector's variant.
+ *
+ * @param[out] p_stream Stream.
+ * @param[in]  p_vector Vector giving the variant, secret and seed.
+ * @param[in]  p_secret Secret of the variants that use one.
+ *
+ * @return true when the initialization succeeded.
+ */
+static bool init_stream (xxh3_stream_t *         p_stream,
+                         golden_vector_t const * p_vector,
+                         xxh3_byte_t const *     p_secret)
+{
+    size_t const     size   = p_vector->secret_size;
+    xxh3_u64_t const seed   = p_vector->seed;
+    xxh3_status_t    status = XXH3_STATUS_INVALID_STATE;
+
+    /* clang-format off */
+    switch (p_vector->mode)
+    {
+        case GOLDEN_MODE_DEFAULT:
+            status = xxh3_stream_init(p_stream);
+        break;
+        case GOLDEN_MODE_SEEDED:
+            status = xxh3_stream_init_seeded(p_stream, seed);
+        break;
+        case GOLDEN_MODE_SECRET:
+            status = xxh3_stream_init_secret(p_stream, p_secret, size);
+        break;
+        case GOLDEN_MODE_COMBINED:
+            status = xxh3_stream_init_secret_seeded(
+                p_stream, p_secret, size, seed);
+        break;
+        default:
+            /* An unknown variant leaves the status failed. */
+        break;
+    }
+    /* clang-format on */
+
+    return (XXH3_STATUS_OK == status);
+}
+
+/**
+ * @brief Check one vector in one call per width.
+ *
+ * @param[in] index    Vector index.
+ * @param[in] p_input  Input pattern.
+ * @param[in] p_secret Secret pattern at its offset.
+ */
+static void check_one_shot (size_t              index,
+                            xxh3_byte_t const * p_input,
+                            xxh3_byte_t const * p_secret)
+{
+    golden_vector_t const * p_vector = golden_vector_get(index);
+    xxh3_byte_t const *     p_data   = NULL;
+    xxh3_u64_t              hash64   = 0U;
+    xxh3_hash128_t          hash128  = { 0U, 0U };
+
+    /* An empty input is passed as a null pointer, which is allowed. */
+    if (0U != p_vector->length)
+    {
+        p_data = &p_input[p_vector->data_offset];
+    }
+
+    if (test_check(hash_one_shot(p_vector,
+                                 p_vector->length,
+                                 p_data,
+                                 p_secret,
+                                 &hash64,
+                                 &hash128),
+                   "one-shot status",
+                   index))
+    {
+        (void)test_check_u64(hash64, p_vector->hash64, "one-shot 64", index);
+        (void)test_check_hash128(
+            hash128, p_vector->hash128, "one-shot 128", index);
+    }
+}
+
+/**
+ * @brief Check one vector with input and secret of exact heap extents.
+ *
+ * @param[in] index    Vector index.
+ * @param[in] p_input  Input pattern.
+ * @param[in] p_secret Secret pattern at its offset.
+ */
+static void check_exact_extent (size_t              index,
+                                xxh3_byte_t const * p_input,
+                                xxh3_byte_t const * p_secret)
+{
+    golden_vector_t const * p_vector = golden_vector_get(index);
+    xxh3_byte_t *           p_data   = NULL;
+    xxh3_byte_t *           p_key    = NULL;
+    xxh3_u64_t              hash64   = 0U;
+    xxh3_hash128_t          hash128  = { 0U, 0U };
+
+    if (0U != p_vector->length)
+    {
+        p_data = malloc(p_vector->length);
+    }
+    if (0U != p_vector->secret_size)
+    {
+        p_key = malloc(p_vector->secret_size);
+    }
+
+    if (test_check(((NULL != p_data) || (0U == p_vector->length))
+                       && ((NULL != p_key) || (0U == p_vector->secret_size)),
+                   "allocation",
+                   index))
+    {
+        if (NULL != p_data)
+        {
+            (void)memcpy(
+                p_data, &p_input[p_vector->data_offset], p_vector->length);
+        }
+        if (NULL != p_key)
+        {
+            (void)memcpy(p_key, p_secret, p_vector->secret_size);
+        }
+
+        (void)test_check(
+            hash_one_shot(
+                p_vector, p_vector->length, p_data, p_key, &hash64, &hash128),
+            "exact extent status",
+            index);
+        (void)test_check_u64(
+            hash64, p_vector->hash64, "exact extent 64", index);
+        (void)test_check_hash128(
+            hash128, p_vector->hash128, "exact extent 128", index);
+    }
+
+    free(p_data);
+    free(p_key);
+}
+
+/**
+ * @brief Check both digests of a stream.
+ *
+ * @param[in] p_stream Stream.
+ * @param[in] hash64   Expected 64-bit hash.
+ * @param[in] hash128  Expected 128-bit hash.
+ * @param[in] index    Vector index.
+ */
+static void check_digests (xxh3_stream_t const * p_stream,
+                           xxh3_u64_t            hash64,
+                           xxh3_hash128_t        hash128,
+                           size_t                index)
+{
+    xxh3_u64_t     digest64  = 0U;
+    xxh3_hash128_t digest128 = { 0U, 0U };
+
+    (void)test_check_status(xxh3_stream_digest64(p_stream, &digest64),
+                            XXH3_STATUS_OK,
+                            "digest64 status",
+                            index);
+    (void)test_check_status(xxh3_stream_digest128(p_stream, &digest128),
+                            XXH3_STATUS_OK,
+                            "digest128 status",
+                            index);
+    (void)test_check_u64(digest64, hash64, "stream 64", index);
+    (void)test_check_hash128(digest128, hash128, "stream 128", index);
+}
+
+/**
+ * @brief Check one vector by streaming it in chunks.
+ *
+ * @param[in] index      Vector index.
+ * @param[in] first_size Octets of the first update, at most.
+ * @param[in] chunk_size Octets of each later update, except possibly the
+ *                       last.
+ * @param[in] p_input    Input pattern.
+ * @param[in] p_secret   Secret pattern at its offset.
+ */
+static void check_streaming (size_t              index,
+                             size_t              first_size,
+                             size_t              chunk_size,
+                             xxh3_byte_t const * p_input,
+                             xxh3_byte_t const * p_secret)
+{
+    golden_vector_t const * p_vector = golden_vector_get(index);
+    xxh3_byte_t const *     p_data   = &p_input[p_vector->data_offset];
+    xxh3_stream_t           stream;
+
+    if (test_check(
+            init_stream(&stream, p_vector, p_secret), "stream init", index))
+    {
+        size_t offset = 0U;
+
+        while (offset < p_vector->length)
+        {
+            size_t const   left      = p_vector->length - offset;
+            size_t const   size      = (0U == offset) ? first_size : chunk_size;
+            size_t const   amount    = (left < size) ? left : size;
+            xxh3_u64_t     prefix64  = 0U;
+            xxh3_hash128_t prefix128 = { 0U, 0U };
+
+            /* An empty update must be accepted and change nothing. */
+            (void)test_check_status(xxh3_stream_update(&stream, NULL, 0U),
+                                    XXH3_STATUS_OK,
+                                    "empty update",
+                                    index);
+            (void)test_check_status(
+                xxh3_stream_update(&stream, &p_data[offset], amount),
+                XXH3_STATUS_OK,
+                "update",
+                index);
+            offset += amount;
+
+            /* Digests do not end the stream: compare with the prefix. */
+            (void)hash_one_shot(
+                p_vector, offset, p_data, p_secret, &prefix64, &prefix128);
+            check_digests(&stream, prefix64, prefix128, index);
+        }
+
+        check_digests(&stream, p_vector->hash64, p_vector->hash128, index);
+
+        /* A copy continues the same computation. */
+        xxh3_stream_t const copy = stream;
+        check_digests(&copy, p_vector->hash64, p_vector->hash128, index);
+    }
+}
+
+/**
+ * @brief Check the canonical forms against a known byte sequence.
+ */
+static void check_canonical (void)
+{
+    static xxh3_byte_t const g_expected[XXH3_CANONICAL128_SIZE] = {
+        0x01U, 0x23U, 0x45U, 0x67U, 0x89U, 0xABU, 0xCDU, 0xEFU,
+        0xFEU, 0xDCU, 0xBAU, 0x98U, 0x76U, 0x54U, 0x32U, 0x10U
     };
-    xxh3_canonical128(canonical, (xxh3_digest128){0xfedcba9876543210ULL, 0x0123456789abcdefULL});
-    if (memcmp(canonical, expected, sizeof expected) != 0) return EXIT_FAILURE;
-    xxh3_canonical64(canonical, 0x0123456789abcdefULL);
-    if (memcmp(canonical, expected, 8) != 0) return EXIT_FAILURE;
-    /* Seed-derived secret must reproduce the seeded long-input variant. */
-    unsigned char derived[XXH3_DEFAULT_SECRET_LENGTH];
-    constexpr xxh3_word64 seed = 0x123456789abcdef0ULL;
-    xxh3_derive_secret(derived, seed);
-    if (xxh3_hash64_seeded(input, sizeof input, seed) !=
-        xxh3_hash64_secret(input, sizeof input, derived, sizeof derived)) return EXIT_FAILURE;
-    if (!matches128(xxh3_hash128_seeded(input, sizeof input, seed),
-                    xxh3_hash128_secret(input, sizeof input, derived, sizeof derived))) return EXIT_FAILURE;
-    printf("PASS: %zu reference vectors; %llu paired digest comparisons; both output widths\n",
-           sizeof vectors / sizeof vectors[0], (unsigned long long)comparisons);
-    return EXIT_SUCCESS;
+    xxh3_hash128_t const hash    = { 0xFEDCBA9876543210U, 0x0123456789ABCDEFU };
+    xxh3_canonical64_t   form64  = { { 0 } };
+    xxh3_canonical128_t  form128 = { { 0 } };
+    xxh3_u64_t           back64  = 0U;
+    xxh3_hash128_t       back128 = { 0U, 0U };
+
+    (void)test_check_status(xxh3_canonical64_from_hash(hash.high, &form64),
+                            XXH3_STATUS_OK,
+                            "canonical64 status",
+                            0U);
+    (void)test_check(
+        0 == memcmp(form64.bytes, g_expected, sizeof(form64.bytes)),
+        "canonical64 bytes",
+        0U);
+    (void)test_check_status(xxh3_canonical64_to_hash(&form64, &back64),
+                            XXH3_STATUS_OK,
+                            "canonical64 back status",
+                            0U);
+    (void)test_check_u64(back64, hash.high, "canonical64 round trip", 0U);
+
+    (void)test_check_status(xxh3_canonical128_from_hash(hash, &form128),
+                            XXH3_STATUS_OK,
+                            "canonical128 status",
+                            0U);
+    (void)test_check(
+        0 == memcmp(form128.bytes, g_expected, sizeof(form128.bytes)),
+        "canonical128 bytes",
+        0U);
+    (void)test_check_status(xxh3_canonical128_to_hash(&form128, &back128),
+                            XXH3_STATUS_OK,
+                            "canonical128 back status",
+                            0U);
+    (void)test_check_hash128(back128, hash, "canonical128 round trip", 0U);
 }
+
+/**
+ * @brief Check that derived secrets reproduce the seeded long hashes.
+ *
+ * @param[in] p_input Input pattern; all of it is hashed (long input).
+ */
+static void check_derived_secret (xxh3_byte_t const * p_input)
+{
+    static xxh3_u64_t const g_seeds[] = {
+        0U, 1U, 0x123456789ABCDEF0U, 0xFFFFFFFFFFFFFFFFU
+    };
+    size_t const count = sizeof(g_seeds) / sizeof(g_seeds[0U]);
+
+    for (size_t index = 0U; index < count; index++)
+    {
+        xxh3_secret_t  secret    = { { 0 } };
+        xxh3_u64_t     seeded64  = 0U;
+        xxh3_u64_t     keyed64   = 1U;
+        xxh3_hash128_t seeded128 = { 0U, 0U };
+        xxh3_hash128_t keyed128  = { 1U, 1U };
+
+        (void)test_check_status(xxh3_derive_secret(g_seeds[index], &secret),
+                                XXH3_STATUS_OK,
+                                "derive status",
+                                index);
+        (void)xxh3_hash64_seeded(
+            p_input, TEST_GOLDEN_INPUT_SIZE, g_seeds[index], &seeded64);
+        (void)xxh3_hash64_secret(p_input,
+                                 TEST_GOLDEN_INPUT_SIZE,
+                                 secret.bytes,
+                                 sizeof(secret.bytes),
+                                 &keyed64);
+        (void)xxh3_hash128_seeded(
+            p_input, TEST_GOLDEN_INPUT_SIZE, g_seeds[index], &seeded128);
+        (void)xxh3_hash128_secret(p_input,
+                                  TEST_GOLDEN_INPUT_SIZE,
+                                  secret.bytes,
+                                  sizeof(secret.bytes),
+                                  &keyed128);
+        (void)test_check_u64(keyed64, seeded64, "derived secret 64", index);
+        (void)test_check_hash128(
+            keyed128, seeded128, "derived secret 128", index);
+    }
+}
+
+/*** end of file ***/
+

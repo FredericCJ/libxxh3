@@ -1,648 +1,1056 @@
-/* Scalar ISO C23 implementation of XXH3, following the xxHash format
- * specification v0.2.0 by Yann Collet and Adrien Wu:
- * https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md
- * The algorithm constants and default secret are normative format data.
- * Scalar-only builds require no compiler extensions. Optional SIMD support
- * is isolated in backend translation units and selected at runtime. */
-#include "libxxh3/xxh3.h"
+/*
+ * SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) 2026 FredericCJF
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at mozilla.org/MPL/2.0/.
+ */
 
-#include <assert.h>
+/**
+ * @file
+ * @brief Scalar XXH3 algorithm shared by the public modules (private).
+ *
+ * @details Implements sections "XXH3 algorithm overview" to "Long inputs"
+ * of the xxHash format specification v0.2.0. Function names give the input
+ * length class they handle, as in that document.
+ *
+ * All arithmetic is on unsigned bit-precise integers and wraps modulo
+ * 2^32 or 2^64 as the specification requires (CERT INT30-C, exception 1).
+ * Every shift distance is a constant below the operand width (CERT
+ * INT34-C). Input and secret octets are read through character pointers
+ * only (CERT EXP39-C), at offsets bounded by the input length or by
+ * #XXH3_MIN_SECRET_SIZE (CERT ARR30-C).
+ */
+
+#include "xxh3_core.h"
+
 #include <limits.h>
-#include <string.h>
+#include <stddef.h>
 
+#include "libxxh3/xxh3.h"
+#include "libxxh3/xxh3_backend.h"
 #include "xxh3_dispatch.h"
 
-typedef unsigned _BitInt(32) word32;
-typedef unsigned _BitInt(8) octet;
-typedef xxh3_word64 word64;
+/** Longest input of the 1 to 3 octet class. */
+#define XXH3_TINY_MAX (3U)
+/** Longest input of the 4 to 8 octet class. */
+#define XXH3_SMALL_MAX (8U)
+/** Longest input of the short (0 to 16 octet) class. */
+#define XXH3_SHORT_MAX (16U)
+/** Longest input of the 17 to 128 octet class. */
+#define XXH3_MIDSIZE_SPLIT (128U)
+/** Octets mixed by one mix16 step. */
+#define XXH3_MIX16_SIZE (16U)
+/** Octets mixed by one mix32 step of the 128-bit hash. */
+#define XXH3_MIX32_SIZE (32U)
+/** Rounds of mix16 before the intermediate avalanche (129 to 240). */
+#define XXH3_MIDSIZE_ROUNDS (8U)
+/** Rounds of mix32 before the intermediate avalanche (129 to 240). */
+#define XXH3_MIDSIZE_ROUNDS128 (4U)
+/** Secret offset of the rounds after the intermediate avalanche. */
+#define XXH3_MIDSIZE_STARTOFFSET (3U)
+/** Distance of the last medium-input secret from the secret minimum. */
+#define XXH3_MIDSIZE_LASTOFFSET (17U)
 
-static constexpr word64 prime32_1 = 0x9e3779b1;
-static constexpr word64 prime32_2 = 0x85ebca77;
-static constexpr word64 prime32_3 = 0xc2b2ae3d;
-static constexpr word64 prime64_1 = 0x9e3779b185ebca87ULL;
-static constexpr word64 prime64_2 = 0xc2b2ae3d27d4eb4fULL;
-static constexpr word64 prime64_3 = 0x165667b19e3779f9ULL;
-static constexpr word64 prime64_4 = 0x85ebca77c2b2ae63ULL;
-static constexpr word64 prime64_5 = 0x27d4eb2f165667c5ULL;
-static constexpr word64 mixing_prime1 = 0x165667919e3779f9ULL;
-static constexpr word64 mixing_prime2 = 0x9fb21c651e98df25ULL;
+/* The constants of the specification stay together, for traceability,
+ * even those used by one function only (deviation DEV-08 from the advisory
+ * MISRA C:2025 Rule 8.9). */
+/* cppcheck-suppress-begin misra-c2012-8.9 */
+/** PRIME32_1 of the specification. */
+static constexpr xxh3_u64_t g_prime32_1 = XXH3_PRIME32_1;
+/** PRIME32_2 of the specification. */
+static constexpr xxh3_u64_t g_prime32_2 = 0x85EBCA77U;
+/** PRIME32_3 of the specification. */
+static constexpr xxh3_u64_t g_prime32_3 = 0xC2B2AE3DU;
+/** PRIME64_1 of the specification. */
+static constexpr xxh3_u64_t g_prime64_1 = 0x9E3779B185EBCA87U;
+/** PRIME64_2 of the specification. */
+static constexpr xxh3_u64_t g_prime64_2 = 0xC2B2AE3D27D4EB4FU;
+/** PRIME64_3 of the specification. */
+static constexpr xxh3_u64_t g_prime64_3 = 0x165667B19E3779F9U;
+/** PRIME64_4 of the specification. */
+static constexpr xxh3_u64_t g_prime64_4 = 0x85EBCA77C2B2AE63U;
+/** PRIME64_5 of the specification. */
+static constexpr xxh3_u64_t g_prime64_5 = 0x27D4EB2F165667C5U;
+/** PRIME_MX1 of the specification. */
+static constexpr xxh3_u64_t g_prime_mx1 = 0x165667919E3779F9U;
+/** PRIME_MX2 of the specification. */
+static constexpr xxh3_u64_t g_prime_mx2 = 0x9FB21C651E98DF25U;
+/* cppcheck-suppress-end misra-c2012-8.9 */
 
-static constexpr unsigned char default_secret[XXH3_DEFAULT_SECRET_LENGTH] = {
-    0xb8, 0xfe, 0x6c, 0x39, 0x23, 0xa4, 0x4b, 0xbe, 0x7c, 0x01, 0x81, 0x2c, 0xf7, 0x21, 0xad, 0x1c,
-    0xde, 0xd4, 0x6d, 0xe9, 0x83, 0x90, 0x97, 0xdb, 0x72, 0x40, 0xa4, 0xa4, 0xb7, 0xb3, 0x67, 0x1f,
-    0xcb, 0x79, 0xe6, 0x4e, 0xcc, 0xc0, 0xe5, 0x78, 0x82, 0x5a, 0xd0, 0x7d, 0xcc, 0xff, 0x72, 0x21,
-    0xb8, 0x08, 0x46, 0x74, 0xf7, 0x43, 0x24, 0x8e, 0xe0, 0x35, 0x90, 0xe6, 0x81, 0x3a, 0x26, 0x4c,
-    0x3c, 0x28, 0x52, 0xbb, 0x91, 0xc3, 0x00, 0xcb, 0x88, 0xd0, 0x65, 0x8b, 0x1b, 0x53, 0x2e, 0xa3,
-    0x71, 0x64, 0x48, 0x97, 0xa2, 0x0d, 0xf9, 0x4e, 0x38, 0x19, 0xef, 0x46, 0xa9, 0xde, 0xac, 0xd8,
-    0xa8, 0xfa, 0x76, 0x3f, 0xe3, 0x9c, 0x34, 0x3f, 0xf9, 0xdc, 0xbb, 0xc7, 0xc7, 0x0b, 0x4f, 0x1d,
-    0x8a, 0x51, 0xe0, 0x4b, 0xcd, 0xb4, 0x59, 0x31, 0xc8, 0x9f, 0x7e, 0xc9, 0xd9, 0x78, 0x73, 0x64,
-    0xea, 0xc5, 0xac, 0x83, 0x34, 0xd3, 0xeb, 0xc3, 0xc5, 0x81, 0xa0, 0xff, 0xfa, 0x13, 0x63, 0xeb,
-    0x17, 0x0d, 0xdd, 0x51, 0xb7, 0xf0, 0xda, 0x49, 0xd3, 0x16, 0x55, 0x26, 0x29, 0xd4, 0x68, 0x9e,
-    0x2b, 0x16, 0xbe, 0x58, 0x7d, 0x47, 0xa1, 0xfc, 0x8f, 0xf8, 0xb8, 0xd1, 0x7a, 0xd0, 0x31, 0xce,
-    0x45, 0xcb, 0x3a, 0x8f, 0x95, 0x16, 0x04, 0x28, 0xaf, 0xd7, 0xfb, 0xca, 0xbb, 0x4b, 0x40, 0x7e
+/** The default secret, normative data of the specification. */
+static constexpr xxh3_byte_t g_default_secret[XXH3_DEFAULT_SECRET_SIZE] = {
+    0xB8U, 0xFEU, 0x6CU, 0x39U, 0x23U, 0xA4U, 0x4BU, 0xBEU, 0x7CU, 0x01U, 0x81U,
+    0x2CU, 0xF7U, 0x21U, 0xADU, 0x1CU, 0xDEU, 0xD4U, 0x6DU, 0xE9U, 0x83U, 0x90U,
+    0x97U, 0xDBU, 0x72U, 0x40U, 0xA4U, 0xA4U, 0xB7U, 0xB3U, 0x67U, 0x1FU, 0xCBU,
+    0x79U, 0xE6U, 0x4EU, 0xCCU, 0xC0U, 0xE5U, 0x78U, 0x82U, 0x5AU, 0xD0U, 0x7DU,
+    0xCCU, 0xFFU, 0x72U, 0x21U, 0xB8U, 0x08U, 0x46U, 0x74U, 0xF7U, 0x43U, 0x24U,
+    0x8EU, 0xE0U, 0x35U, 0x90U, 0xE6U, 0x81U, 0x3AU, 0x26U, 0x4CU, 0x3CU, 0x28U,
+    0x52U, 0xBBU, 0x91U, 0xC3U, 0x00U, 0xCBU, 0x88U, 0xD0U, 0x65U, 0x8BU, 0x1BU,
+    0x53U, 0x2EU, 0xA3U, 0x71U, 0x64U, 0x48U, 0x97U, 0xA2U, 0x0DU, 0xF9U, 0x4EU,
+    0x38U, 0x19U, 0xEFU, 0x46U, 0xA9U, 0xDEU, 0xACU, 0xD8U, 0xA8U, 0xFAU, 0x76U,
+    0x3FU, 0xE3U, 0x9CU, 0x34U, 0x3FU, 0xF9U, 0xDCU, 0xBBU, 0xC7U, 0xC7U, 0x0BU,
+    0x4FU, 0x1DU, 0x8AU, 0x51U, 0xE0U, 0x4BU, 0xCDU, 0xB4U, 0x59U, 0x31U, 0xC8U,
+    0x9FU, 0x7EU, 0xC9U, 0xD9U, 0x78U, 0x73U, 0x64U, 0xEAU, 0xC5U, 0xACU, 0x83U,
+    0x34U, 0xD3U, 0xEBU, 0xC3U, 0xC5U, 0x81U, 0xA0U, 0xFFU, 0xFAU, 0x13U, 0x63U,
+    0xEBU, 0x17U, 0x0DU, 0xDDU, 0x51U, 0xB7U, 0xF0U, 0xDAU, 0x49U, 0xD3U, 0x16U,
+    0x55U, 0x26U, 0x29U, 0xD4U, 0x68U, 0x9EU, 0x2BU, 0x16U, 0xBEU, 0x58U, 0x7DU,
+    0x47U, 0xA1U, 0xFCU, 0x8FU, 0xF8U, 0xB8U, 0xD1U, 0x7AU, 0xD0U, 0x31U, 0xCEU,
+    0x45U, 0xCBU, 0x3AU, 0x8FU, 0x95U, 0x16U, 0x04U, 0x28U, 0xAFU, 0xD7U, 0xFBU,
+    0xCAU, 0xBBU, 0x4BU, 0x40U, 0x7EU
 };
 
-/* Arithmetic is explicitly modulo 2^32 or 2^64. Bit-precise integers
- * are not subject to the ordinary integer promotions. */
-static inline word32 load_le32(const unsigned char *data)
+static inline xxh3_u32_t     swap32 (xxh3_u32_t value);
+static inline xxh3_u64_t     swap64 (xxh3_u64_t value);
+static inline xxh3_u32_t     rotl32 (xxh3_u32_t value, xxh3_u32_t distance);
+static inline xxh3_u64_t     rotl64 (xxh3_u64_t value, xxh3_u32_t distance);
+static inline xxh3_hash128_t mult64to128 (xxh3_u64_t lhs, xxh3_u64_t rhs);
+static inline xxh3_u64_t     mul128_fold64 (xxh3_u64_t lhs, xxh3_u64_t rhs);
+static inline xxh3_u64_t     avalanche_xxh64 (xxh3_u64_t hash);
+static inline xxh3_u64_t     avalanche (xxh3_u64_t hash);
+static inline xxh3_u64_t     rrmxmx (xxh3_u64_t hash, size_t length);
+static inline xxh3_u64_t     secret_xor64 (xxh3_byte_t const * p_secret);
+static inline xxh3_u64_t     secret_xor32 (xxh3_byte_t const * p_secret);
+static inline xxh3_u32_t pack_tiny (xxh3_byte_t const * p_data, size_t length);
+static inline xxh3_u64_t short_seed (xxh3_u64_t seed);
+static xxh3_u64_t        hash_short64 (xxh3_byte_t const * p_data,
+                                       size_t              length,
+                                       xxh3_byte_t const * p_secret,
+                                       xxh3_u64_t          seed);
+static xxh3_u64_t        len_4to8_64 (xxh3_byte_t const * p_data,
+                                      size_t              length,
+                                      xxh3_byte_t const * p_secret,
+                                      xxh3_u64_t          seed);
+static xxh3_u64_t        len_9to16_64 (xxh3_byte_t const * p_data,
+                                       size_t              length,
+                                       xxh3_byte_t const * p_secret,
+                                       xxh3_u64_t          seed);
+static xxh3_hash128_t    hash_short128 (xxh3_byte_t const * p_data,
+                                        size_t              length,
+                                        xxh3_byte_t const * p_secret,
+                                        xxh3_u64_t          seed);
+static xxh3_hash128_t    len_1to3_128 (xxh3_byte_t const * p_data,
+                                       size_t              length,
+                                       xxh3_byte_t const * p_secret,
+                                       xxh3_u64_t          seed);
+static xxh3_hash128_t    len_4to8_128 (xxh3_byte_t const * p_data,
+                                       size_t              length,
+                                       xxh3_byte_t const * p_secret,
+                                       xxh3_u64_t          seed);
+static xxh3_hash128_t    len_9to16_128 (xxh3_byte_t const * p_data,
+                                        size_t              length,
+                                        xxh3_byte_t const * p_secret,
+                                        xxh3_u64_t          seed);
+static inline xxh3_u64_t mix16 (xxh3_byte_t const * p_data,
+                                xxh3_byte_t const * p_secret,
+                                xxh3_u64_t          seed);
+static inline void       mix32 (xxh3_hash128_t *    p_acc,
+                                xxh3_byte_t const * p_front,
+                                xxh3_byte_t const * p_back,
+                                xxh3_byte_t const * p_secret,
+                                xxh3_u64_t          seed);
+static xxh3_u64_t        len_17to128_64 (xxh3_byte_t const * p_data,
+                                         size_t              length,
+                                         xxh3_byte_t const * p_secret,
+                                         xxh3_u64_t          seed);
+static xxh3_u64_t        len_129to240_64 (xxh3_byte_t const * p_data,
+                                          size_t              length,
+                                          xxh3_byte_t const * p_secret,
+                                          xxh3_u64_t          seed);
+static xxh3_hash128_t    len_17to128_128 (xxh3_byte_t const * p_data,
+                                          size_t              length,
+                                          xxh3_byte_t const * p_secret,
+                                          xxh3_u64_t          seed);
+static xxh3_hash128_t    len_129to240_128 (xxh3_byte_t const * p_data,
+                                           size_t              length,
+                                           xxh3_byte_t const * p_secret,
+                                           xxh3_u64_t          seed);
+static xxh3_hash128_t    finish_medium128 (xxh3_hash128_t acc,
+                                           size_t         length,
+                                           xxh3_u64_t     seed);
+static void              hash_long_acc (xxh3_u64_t *        p_acc,
+                                        xxh3_byte_t const * p_data,
+                                        size_t              length,
+                                        xxh3_byte_t const * p_secret,
+                                        size_t              secret_size);
+static xxh3_u64_t        merge_acc (xxh3_u64_t const *  p_acc,
+                                    xxh3_byte_t const * p_secret,
+                                    xxh3_u64_t          start);
+
+xxh3_byte_t const * xxh3_core_default_secret (void)
 {
-    return (word32)(octet)data[0] | ((word32)(octet)data[1] << 8)
-         | ((word32)(octet)data[2] << 16) | ((word32)(octet)data[3] << 24);
+    return g_default_secret;
 }
 
-static inline word64 load_le64(const unsigned char *data)
+xxh3_u64_t xxh3_core_hash64 (xxh3_byte_t const * p_data,
+                             size_t              length,
+                             xxh3_byte_t const * p_secret,
+                             size_t              secret_size,
+                             xxh3_u64_t          seed)
 {
-    return (word64)load_le32(data) | ((word64)load_le32(data + 4) << 32);
-}
+    xxh3_u64_t hash = 0U;
 
-static inline void store_le64(unsigned char *destination, word64 value)
-{
-    for (unsigned index = 0; index < 8; ++index) {
-        destination[index] = (unsigned char)(octet)(value >> (8 * index));
+    if (length <= XXH3_SHORT_MAX)
+    {
+        hash = hash_short64(p_data, length, p_secret, seed);
     }
+    else if (length <= XXH3_MIDSIZE_SPLIT)
+    {
+        hash = len_17to128_64(p_data, length, p_secret, seed);
+    }
+    else if (length <= XXH3_SHORT_INPUT_MAX)
+    {
+        hash = len_129to240_64(p_data, length, p_secret, seed);
+    }
+    else
+    {
+        xxh3_u64_t acc[XXH3_ACCUMULATOR_COUNT] = { 0 };
+
+        hash_long_acc(acc, p_data, length, p_secret, secret_size);
+
+        /* The cast widens or keeps the length; it never truncates. */
+        hash = xxh3_core_finalize64(acc, p_secret, (xxh3_u64_t)length);
+    }
+
+    return hash;
 }
 
-static inline word32 reverse_bytes32(word32 value)
+xxh3_hash128_t xxh3_core_hash128 (xxh3_byte_t const * p_data,
+                                  size_t              length,
+                                  xxh3_byte_t const * p_secret,
+                                  size_t              secret_size,
+                                  xxh3_u64_t          seed)
 {
-    constexpr word32 byte_mask = 0xff;
-    return (value << 24) | ((value & (byte_mask << 8)) << 8)
-         | ((value >> 8) & (byte_mask << 8)) | (value >> 24);
+    xxh3_hash128_t hash;
+
+    if (length <= XXH3_SHORT_MAX)
+    {
+        hash = hash_short128(p_data, length, p_secret, seed);
+    }
+    else if (length <= XXH3_MIDSIZE_SPLIT)
+    {
+        hash = len_17to128_128(p_data, length, p_secret, seed);
+    }
+    else if (length <= XXH3_SHORT_INPUT_MAX)
+    {
+        hash = len_129to240_128(p_data, length, p_secret, seed);
+    }
+    else
+    {
+        xxh3_u64_t acc[XXH3_ACCUMULATOR_COUNT] = { 0 };
+
+        hash_long_acc(acc, p_data, length, p_secret, secret_size);
+
+        /* The cast widens or keeps the length; it never truncates. */
+        hash = xxh3_core_finalize128(
+            acc, p_secret, secret_size, (xxh3_u64_t)length);
+    }
+
+    return hash;
 }
 
-static inline word64 reverse_bytes64(word64 value)
+void xxh3_core_derive_secret (xxh3_u64_t seed, xxh3_byte_t * p_secret)
 {
-    return ((word64)reverse_bytes32((word32)value) << 32)
-         | (word64)reverse_bytes32((word32)(value >> 32));
+    xxh3_dispatch_derive_secret(seed, g_default_secret, p_secret);
 }
 
-/* Internal callers only use rotation distances strictly between 0 and width. */
-static inline word32 rotate_left32(word32 value, unsigned distance)
+void xxh3_core_init_acc (xxh3_u64_t * p_acc)
 {
-    return (value << distance) | (value >> (32 - distance));
+    p_acc[0U] = g_prime32_3;
+    p_acc[1U] = g_prime64_1;
+    p_acc[2U] = g_prime64_2;
+    p_acc[3U] = g_prime64_3;
+    p_acc[4U] = g_prime64_4;
+    p_acc[5U] = g_prime32_2;
+    p_acc[6U] = g_prime64_5;
+    p_acc[7U] = g_prime32_1;
 }
 
-static inline word64 rotate_left64(word64 value, unsigned distance)
+xxh3_u64_t xxh3_core_finalize64 (xxh3_u64_t const *  p_acc,
+                                 xxh3_byte_t const * p_secret,
+                                 xxh3_u64_t          total_length)
 {
-    return (value << distance) | (value >> (64 - distance));
+    return merge_acc(p_acc,
+                     &p_secret[XXH3_SECRET_MERGEACCS_START],
+                     total_length * g_prime64_1);
 }
 
-/* Exact 64 x 64 -> 128 multiplication. Use the optional standard C23
- * 128-bit type when available, otherwise use base-2^32 arithmetic.
- * The fallback needs only the mandatory 32- and 64-bit widths. */
-static inline xxh3_digest128 multiply_full64(word64 left, word64 right)
+xxh3_hash128_t xxh3_core_finalize128 (xxh3_u64_t const *  p_acc,
+                                      xxh3_byte_t const * p_secret,
+                                      size_t              secret_size,
+                                      xxh3_u64_t          total_length)
 {
-#if BITINT_MAXWIDTH >= 128 && !defined(XXH3_FORCE_LIMB_MULTIPLICATION)
-    typedef unsigned _BitInt(128) word128;
-    const word128 product = (word128)left * (word128)right;
-    return (xxh3_digest128){ (word64)product, (word64)(product >> 64) };
+    size_t const high_offset =
+        (secret_size - XXH3_STRIPE_SIZE) - XXH3_SECRET_MERGEACCS_START;
+    xxh3_hash128_t hash = { 0U, 0U };
+
+    hash.low = xxh3_core_finalize64(p_acc, p_secret, total_length);
+    hash.high =
+        merge_acc(p_acc, &p_secret[high_offset], ~(total_length * g_prime64_2));
+
+    return hash;
+}
+
+/**
+ * @brief Reverse the order of the four octets of a 32-bit value.
+ *
+ * @param[in] value Value.
+ *
+ * @return The byte-swapped value.
+ */
+static inline xxh3_u32_t swap32 (xxh3_u32_t value)
+{
+    xxh3_u32_t const octet_mask = 0xFFU;
+
+    return (value << 24U) | ((value & (octet_mask << 8U)) << 8U)
+           | ((value >> 8U) & (octet_mask << 8U)) | (value >> 24U);
+}
+
+/**
+ * @brief Reverse the order of the eight octets of a 64-bit value.
+ *
+ * @param[in] value Value.
+ *
+ * @return The byte-swapped value.
+ */
+static inline xxh3_u64_t swap64 (xxh3_u64_t value)
+{
+    /* The narrowing casts select a 32-bit half; widening is lossless. */
+    return (((xxh3_u64_t)swap32((xxh3_u32_t)value)) << 32U)
+           | ((xxh3_u64_t)swap32((xxh3_u32_t)(value >> 32U)));
+}
+
+/**
+ * @brief Rotate a 32-bit value left.
+ *
+ * @param[in] value    Value.
+ * @param[in] distance Rotation distance; reduced modulo 32.
+ *
+ * @return The rotated value.
+ */
+static inline xxh3_u32_t rotl32 (xxh3_u32_t value, xxh3_u32_t distance)
+{
+    /* Masking keeps both shift distances below 32 (CERT INT34-C). */
+    return (value << (distance & 31U)) | (value >> ((32U - distance) & 31U));
+}
+
+/**
+ * @brief Rotate a 64-bit value left.
+ *
+ * @param[in] value    Value.
+ * @param[in] distance Rotation distance; reduced modulo 64.
+ *
+ * @return The rotated value.
+ */
+static inline xxh3_u64_t rotl64 (xxh3_u64_t value, xxh3_u32_t distance)
+{
+    /* Masking keeps both shift distances below 64 (CERT INT34-C). */
+    return (value << (distance & 63U)) | (value >> ((64U - distance) & 63U));
+}
+
+/**
+ * @brief Multiply two 64-bit values into a 128-bit product.
+ *
+ * @details Uses the optional 128-bit bit-precise integer when the
+ * implementation provides it, otherwise 32-bit limbs. Both paths give the
+ * same result; XXH3_FORCE_LIMB_MULTIPLICATION selects the second one for
+ * testing.
+ *
+ * @param[in] lhs Left operand.
+ * @param[in] rhs Right operand.
+ *
+ * @return The exact product.
+ */
+static inline xxh3_hash128_t mult64to128 (xxh3_u64_t lhs, xxh3_u64_t rhs)
+{
+    xxh3_hash128_t product = { 0U, 0U };
+
+#if (BITINT_MAXWIDTH >= 128) && !defined(XXH3_FORCE_LIMB_MULTIPLICATION)
+    /* Widening both operands makes the product exact. */
+    unsigned _BitInt(128) const wide =
+        (unsigned _BitInt(128))lhs * (unsigned _BitInt(128))rhs;
+
+    /* Each narrowing cast selects one 64-bit half of the product. */
+    product.low  = (xxh3_u64_t)wide;
+    product.high = (xxh3_u64_t)(wide >> 64U);
 #else
-    const word64 left_low = (word64)(word32)left;
-    const word64 left_high = left >> 32;
-    const word64 right_low = (word64)(word32)right;
-    const word64 right_high = right >> 32;
-    const word64 low_product = left_low * right_low;
-    const word64 cross_product = left_high * right_low + (low_product >> 32);
-    const word64 middle = left_low * right_high + (word64)(word32)cross_product;
-    return (xxh3_digest128){
-        .low = (middle << 32) | (word64)(word32)low_product,
-        .high = left_high * right_high + (cross_product >> 32) + (middle >> 32)
-    };
+    xxh3_u64_t const mask32 = 0xFFFFFFFFU;
+    xxh3_u64_t const lhs_lo = lhs & mask32;
+    xxh3_u64_t const lhs_hi = lhs >> 32U;
+    xxh3_u64_t const rhs_lo = rhs & mask32;
+    xxh3_u64_t const rhs_hi = rhs >> 32U;
+    xxh3_u64_t const lo_lo  = lhs_lo * rhs_lo;
+    xxh3_u64_t const hi_lo  = (lhs_hi * rhs_lo) + (lo_lo >> 32U);
+    xxh3_u64_t const lo_hi  = (lhs_lo * rhs_hi) + (hi_lo & mask32);
+
+    product.low  = (lo_hi << 32U) | (lo_lo & mask32);
+    product.high = ((lhs_hi * rhs_hi) + (hi_lo >> 32U)) + (lo_hi >> 32U);
 #endif
+
+    return product;
 }
 
-static inline word64 multiply_fold64(word64 left, word64 right)
+/**
+ * @brief Multiply two 64-bit values and fold the product to 64 bits.
+ *
+ * @param[in] lhs Left operand.
+ * @param[in] rhs Right operand.
+ *
+ * @return The exclusive-or of the two halves of the 128-bit product.
+ */
+static inline xxh3_u64_t mul128_fold64 (xxh3_u64_t lhs, xxh3_u64_t rhs)
 {
-    const xxh3_digest128 product = multiply_full64(left, right);
+    xxh3_hash128_t const product = mult64to128(lhs, rhs);
+
     return product.low ^ product.high;
 }
 
-static inline word64 avalanche64_legacy(word64 value)
+/**
+ * @brief Final mix of XXH64, used by XXH3 for inputs of 0 to 3 octets.
+ *
+ * @param[in] hash Value to mix.
+ *
+ * @return The mixed value.
+ */
+static inline xxh3_u64_t avalanche_xxh64 (xxh3_u64_t hash)
 {
-    value = (value ^ (value >> 33)) * prime64_2;
-    value = (value ^ (value >> 29)) * prime64_3;
-    return value ^ (value >> 32);
+    xxh3_u64_t mixed = hash;
+
+    mixed = (mixed ^ (mixed >> 33U)) * g_prime64_2;
+    mixed = (mixed ^ (mixed >> 29U)) * g_prime64_3;
+
+    return mixed ^ (mixed >> 32U);
 }
 
-static inline word64 avalanche3(word64 value)
+/**
+ * @brief XXH3 avalanche: the final mix of most length classes.
+ *
+ * @param[in] hash Value to mix.
+ *
+ * @return The mixed value.
+ */
+static inline xxh3_u64_t avalanche (xxh3_u64_t hash)
 {
-    value = (value ^ (value >> 37)) * mixing_prime1;
-    return value ^ (value >> 32);
+    xxh3_u64_t const mixed = (hash ^ (hash >> 37U)) * g_prime_mx1;
+
+    return mixed ^ (mixed >> 32U);
 }
 
-static inline word32 pack_tiny_input(const unsigned char *data, size_t length)
+/**
+ * @brief Stronger final mix of the 4 to 8 octet class.
+ *
+ * @param[in] hash   Value to mix.
+ * @param[in] length Input length.
+ *
+ * @return The mixed value.
+ */
+static inline xxh3_u64_t rrmxmx (xxh3_u64_t hash, size_t length)
 {
-    return (word32)(octet)data[length - 1] | ((word32)length << 8)
-         | ((word32)(octet)data[0] << 16) | ((word32)(octet)data[length / 2] << 24);
+    xxh3_u64_t mixed = hash;
+
+    mixed ^= rotl64(mixed, 49U) ^ rotl64(mixed, 24U);
+    mixed *= g_prime_mx2;
+
+    /* The cast widens or keeps the length; it never truncates. */
+    mixed ^= (mixed >> 35U) + (xxh3_u64_t)length;
+    mixed *= g_prime_mx2;
+
+    return mixed ^ (mixed >> 28U);
 }
 
-static inline word64 modified_short_seed(word64 seed)
+/**
+ * @brief Exclusive-or of two consecutive 64-bit secret words.
+ *
+ * @param[in] p_secret First of sixteen secret octets.
+ *
+ * @return The combined secret value.
+ */
+static inline xxh3_u64_t secret_xor64 (xxh3_byte_t const * p_secret)
 {
-    return seed ^ ((word64)reverse_bytes32((word32)seed) << 32);
+    return xxh3_core_read_le64(&p_secret[0U])
+           ^ xxh3_core_read_le64(&p_secret[8U]);
 }
 
-static inline word64 secret_xor64(const unsigned char *secret)
+/**
+ * @brief Exclusive-or of two consecutive 32-bit secret words.
+ *
+ * @param[in] p_secret First of eight secret octets.
+ *
+ * @return The combined secret value, widened to 64 bits.
+ */
+static inline xxh3_u64_t secret_xor32 (xxh3_byte_t const * p_secret)
 {
-    return load_le64(secret) ^ load_le64(secret + 8);
+    /* The cast widens a 32-bit value without loss. */
+    return (xxh3_u64_t)(xxh3_core_read_le32(&p_secret[0U])
+                        ^ xxh3_core_read_le32(&p_secret[4U]));
 }
 
-static inline word64 secret_xor32(const unsigned char *secret)
+/**
+ * @brief Pack an input of 1 to 3 octets and its length into 32 bits.
+ *
+ * @param[in] p_data Input octets.
+ * @param[in] length Input length, from 1 to 3.
+ *
+ * @return The packed value.
+ */
+static inline xxh3_u32_t pack_tiny (xxh3_byte_t const * p_data, size_t length)
 {
-    return (word64)(load_le32(secret) ^ load_le32(secret + 4));
+    /* Octet casts keep eight bits; the length cast keeps its value (<4). */
+    xxh3_u32_t const first  = (xxh3_u32_t)(xxh3_octet_t)p_data[0U];
+    xxh3_u32_t const middle = (xxh3_u32_t)(xxh3_octet_t)p_data[length / 2U];
+    xxh3_u32_t const last   = (xxh3_u32_t)(xxh3_octet_t)p_data[length - 1U];
+    xxh3_u32_t const size   = (xxh3_u32_t)length;
+
+    return ((last | (size << 8U)) | (first << 16U)) | (middle << 24U);
 }
 
-/* Short inputs: separate width-specific formulas are required. */
-static word64 hash_short64(const unsigned char *data, size_t length,
-                           const unsigned char *secret, word64 seed)
+/**
+ * @brief Seed transformation of the 4 to 8 octet class.
+ *
+ * @param[in] seed Seed value.
+ *
+ * @return The seed with its byte-swapped low half added to the high half.
+ */
+static inline xxh3_u64_t short_seed (xxh3_u64_t seed)
 {
-    if (length == 0) {
-        return avalanche64_legacy(seed ^ secret_xor64(secret + 56));
+    /* The narrowing cast selects the low 32 bits; widening is lossless. */
+    return seed ^ (((xxh3_u64_t)swap32((xxh3_u32_t)seed)) << 32U);
+}
+
+/**
+ * @brief XXH3-64 of an input of 0 to 16 octets.
+ *
+ * @param[in] p_data   Input; may be NULL only when @p length is 0.
+ * @param[in] length   Input length, at most 16.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_u64_t hash_short64 (xxh3_byte_t const * p_data,
+                                size_t              length,
+                                xxh3_byte_t const * p_secret,
+                                xxh3_u64_t          seed)
+{
+    xxh3_u64_t hash = 0U;
+
+    if (0U == length)
+    {
+        hash = avalanche_xxh64(seed ^ secret_xor64(&p_secret[56U]));
     }
-    if (length <= 3) {
-        return avalanche64_legacy((word64)pack_tiny_input(data, length)
-                                 ^ (secret_xor32(secret) + seed));
+    else if (length <= XXH3_TINY_MAX)
+    {
+        /* The cast widens a 32-bit value without loss. */
+        xxh3_u64_t const packed = (xxh3_u64_t)pack_tiny(p_data, length);
+
+        hash = avalanche_xxh64(packed ^ (secret_xor32(p_secret) + seed));
     }
-    if (length <= 8) {
-        const word64 first = (word64)load_le32(data);
-        const word64 last = (word64)load_le32(data + (length - 4));
-        word64 mixed = (last | (first << 32))
-                     ^ (secret_xor64(secret + 8) - modified_short_seed(seed));
-        mixed ^= rotate_left64(mixed, 49) ^ rotate_left64(mixed, 24);
-        mixed *= mixing_prime2;
-        mixed ^= (mixed >> 35) + (word64)length;
-        mixed *= mixing_prime2;
-        return mixed ^ (mixed >> 28);
+    else if (length <= XXH3_SMALL_MAX)
+    {
+        hash = len_4to8_64(p_data, length, p_secret, seed);
     }
-    const word64 first = load_le64(data) ^ (secret_xor64(secret + 24) + seed);
-    const word64 last = load_le64(data + (length - 8))
-                      ^ (secret_xor64(secret + 40) - seed);
-    return avalanche3((word64)length + reverse_bytes64(first) + last
-                      + multiply_fold64(first, last));
-}
-
-static xxh3_digest128 hash_short128(const unsigned char *data, size_t length,
-                                    const unsigned char *secret, word64 seed)
-{
-    if (length == 0) {
-        return (xxh3_digest128){
-            avalanche64_legacy(seed ^ secret_xor64(secret + 64)),
-            avalanche64_legacy(seed ^ secret_xor64(secret + 80))
-        };
+    else
+    {
+        hash = len_9to16_64(p_data, length, p_secret, seed);
     }
-    if (length <= 3) {
-        const word32 packed = pack_tiny_input(data, length);
-        const word32 reversed = rotate_left32(reverse_bytes32(packed), 13);
-        return (xxh3_digest128){
-            avalanche64_legacy((word64)packed ^ (secret_xor32(secret) + seed)),
-            avalanche64_legacy((word64)reversed ^ (secret_xor32(secret + 8) - seed))
-        };
+
+    return hash;
+}
+
+/**
+ * @brief XXH3-64 of an input of 4 to 8 octets.
+ *
+ * @param[in] p_data   Input octets.
+ * @param[in] length   Input length, from 4 to 8.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_u64_t len_4to8_64 (xxh3_byte_t const * p_data,
+                               size_t              length,
+                               xxh3_byte_t const * p_secret,
+                               xxh3_u64_t          seed)
+{
+    /* Both casts widen a 32-bit value without loss. */
+    xxh3_u64_t const first = (xxh3_u64_t)xxh3_core_read_le32(&p_data[0U]);
+    xxh3_u64_t const last =
+        (xxh3_u64_t)xxh3_core_read_le32(&p_data[length - 4U]);
+    xxh3_u64_t const keyed = (last | (first << 32U))
+                             ^ (secret_xor64(&p_secret[8U]) - short_seed(seed));
+
+    return rrmxmx(keyed, length);
+}
+
+/**
+ * @brief XXH3-64 of an input of 9 to 16 octets.
+ *
+ * @param[in] p_data   Input octets.
+ * @param[in] length   Input length, from 9 to 16.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_u64_t len_9to16_64 (xxh3_byte_t const * p_data,
+                                size_t              length,
+                                xxh3_byte_t const * p_secret,
+                                xxh3_u64_t          seed)
+{
+    xxh3_u64_t const first = xxh3_core_read_le64(&p_data[0U])
+                             ^ (secret_xor64(&p_secret[24U]) + seed);
+    xxh3_u64_t const last = xxh3_core_read_le64(&p_data[length - 8U])
+                            ^ (secret_xor64(&p_secret[40U]) - seed);
+
+    /* The cast widens or keeps the length; it never truncates. */
+    return avalanche((((xxh3_u64_t)length + swap64(first)) + last)
+                     + mul128_fold64(first, last));
+}
+
+/**
+ * @brief XXH3-128 of an input of 0 to 16 octets.
+ *
+ * @param[in] p_data   Input; may be NULL only when @p length is 0.
+ * @param[in] length   Input length, at most 16.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_hash128_t hash_short128 (xxh3_byte_t const * p_data,
+                                     size_t              length,
+                                     xxh3_byte_t const * p_secret,
+                                     xxh3_u64_t          seed)
+{
+    xxh3_hash128_t hash = { 0U, 0U };
+
+    if (0U == length)
+    {
+        hash.low  = avalanche_xxh64(seed ^ secret_xor64(&p_secret[64U]));
+        hash.high = avalanche_xxh64(seed ^ secret_xor64(&p_secret[80U]));
     }
-    if (length <= 8) {
-        const word64 packed = (word64)load_le32(data)
-                            | ((word64)load_le32(data + (length - 4)) << 32);
-        const word64 mixed = packed ^ (secret_xor64(secret + 16) + modified_short_seed(seed));
-        xxh3_digest128 product = multiply_full64(mixed, prime64_1 + ((word64)length << 2));
-        product.high += product.low << 1;
-        product.low ^= product.high >> 3;
-        product.low = (product.low ^ (product.low >> 35)) * mixing_prime2;
-        product.low ^= product.low >> 28;
-        product.high = avalanche3(product.high);
-        return product;
+    else if (length <= XXH3_TINY_MAX)
+    {
+        hash = len_1to3_128(p_data, length, p_secret, seed);
     }
-    const word64 first = load_le64(data);
-    const word64 last = load_le64(data + (length - 8));
-    const word64 mixed_first = first ^ last ^ (secret_xor64(secret + 32) - seed);
-    const word64 mixed_last = last ^ (secret_xor64(secret + 48) + seed);
-    xxh3_digest128 product = multiply_full64(mixed_first, prime64_1);
-    product.low += (word64)(length - 1) << 54;
-    product.high += mixed_last + (word64)(word32)mixed_last * (prime32_2 - (word64)1);
-    product.low ^= reverse_bytes64(product.high);
-    xxh3_digest128 final = multiply_full64(product.low, prime64_2);
-    final.high += product.high * prime64_2;
-    return (xxh3_digest128){ avalanche3(final.low), avalanche3(final.high) };
-}
-
-/* Medium inputs: 16-octet mixing primitive and paired variant. */
-static inline word64 mix16(const unsigned char *data, const unsigned char *secret,
-                           word64 seed)
-{
-    const word64 first = load_le64(data) ^ (load_le64(secret) + seed);
-    const word64 second = load_le64(data + 8) ^ (load_le64(secret + 8) - seed);
-    return multiply_fold64(first, second);
-}
-
-static inline void mix_pair(xxh3_digest128 *accumulator,
-                            const unsigned char *front, const unsigned char *back,
-                            const unsigned char *secret, word64 seed)
-{
-    accumulator->low += mix16(front, secret, seed);
-    accumulator->high += mix16(back, secret + 16, seed);
-    accumulator->low ^= load_le64(back) + load_le64(back + 8);
-    accumulator->high ^= load_le64(front) + load_le64(front + 8);
-}
-
-static word64 hash_medium64(const unsigned char *data, size_t length,
-                            const unsigned char *secret, word64 seed)
-{
-    word64 accumulator = (word64)length * prime64_1;
-    if (length <= 128) {
-        size_t pairs = (length - 1) / 32 + 1;
-        while (pairs != 0) {
-            const size_t index = --pairs;
-            accumulator += mix16(data + 16 * index, secret + 32 * index, seed);
-            accumulator += mix16(data + (length - 16 - 16 * index),
-                                 secret + (32 * index + 16), seed);
-        }
-    } else {
-        for (size_t offset = 0; offset < 128; offset += 16) {
-            accumulator += mix16(data + offset, secret + offset, seed);
-        }
-        accumulator = avalanche3(accumulator);
-        for (size_t offset = 128; offset <= length - 16; offset += 16) {
-            accumulator += mix16(data + offset, secret + (offset - 128 + 3), seed);
-        }
-        accumulator += mix16(data + (length - 16), secret + 119, seed);
+    else if (length <= XXH3_SMALL_MAX)
+    {
+        hash = len_4to8_128(p_data, length, p_secret, seed);
     }
-    return avalanche3(accumulator);
-}
-
-static xxh3_digest128 hash_medium128(const unsigned char *data, size_t length,
-                                     const unsigned char *secret, word64 seed)
-{
-    xxh3_digest128 accumulator = { (word64)length * prime64_1, 0 };
-    if (length <= 128) {
-        size_t pairs = (length - 1) / 32 + 1;
-        while (pairs != 0) {
-            const size_t index = --pairs;
-            mix_pair(&accumulator, data + 16 * index, data + (length - 16 - 16 * index),
-                     secret + 32 * index, seed);
-        }
-    } else {
-        for (size_t offset = 0; offset < 128; offset += 32) {
-            mix_pair(&accumulator, data + offset, data + (offset + 16), secret + offset, seed);
-        }
-        accumulator.low = avalanche3(accumulator.low);
-        accumulator.high = avalanche3(accumulator.high);
-        for (size_t offset = 128; offset <= length - 32; offset += 32) {
-            mix_pair(&accumulator, data + offset, data + (offset + 16),
-                     secret + (offset - 128 + 3), seed);
-        }
-        mix_pair(&accumulator, data + (length - 16), data + (length - 32),
-                 secret + 103, -seed);
+    else
+    {
+        hash = len_9to16_128(p_data, length, p_secret, seed);
     }
-    const word64 low = accumulator.low + accumulator.high;
-    const word64 high = accumulator.low * prime64_1 + accumulator.high * prime64_4
-                      + ((word64)length - seed) * prime64_2;
-    return (xxh3_digest128){ avalanche3(low), -avalanche3(high) };
+
+    return hash;
 }
 
-/* Long inputs: each stripe contains eight little-endian 64-bit lanes. */
-static void initialize_accumulators(word64 accumulator[static 8])
+/**
+ * @brief XXH3-128 of an input of 1 to 3 octets.
+ *
+ * @param[in] p_data   Input octets.
+ * @param[in] length   Input length, from 1 to 3.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_hash128_t len_1to3_128 (xxh3_byte_t const * p_data,
+                                    size_t              length,
+                                    xxh3_byte_t const * p_secret,
+                                    xxh3_u64_t          seed)
 {
-    accumulator[0] = prime32_3;
-    accumulator[1] = prime64_1;
-    accumulator[2] = prime64_2;
-    accumulator[3] = prime64_3;
-    accumulator[4] = prime64_4;
-    accumulator[5] = prime32_2;
-    accumulator[6] = prime64_5;
-    accumulator[7] = prime32_1;
+    xxh3_u32_t const packed   = pack_tiny(p_data, length);
+    xxh3_u32_t const reversed = rotl32(swap32(packed), 13U);
+    xxh3_u64_t const low_key  = secret_xor32(&p_secret[0U]) + seed;
+    xxh3_u64_t const high_key = secret_xor32(&p_secret[8U]) - seed;
+    xxh3_hash128_t   hash     = { 0U, 0U };
+
+    /* Both casts widen a 32-bit value without loss. */
+    hash.low  = avalanche_xxh64((xxh3_u64_t)packed ^ low_key);
+    hash.high = avalanche_xxh64((xxh3_u64_t)reversed ^ high_key);
+
+    return hash;
 }
 
-static inline void accumulate_stripe(word64 accumulator[restrict static 8],
-                                    const unsigned char *data, const unsigned char *secret)
+/**
+ * @brief XXH3-128 of an input of 4 to 8 octets.
+ *
+ * @param[in] p_data   Input octets.
+ * @param[in] length   Input length, from 4 to 8.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_hash128_t len_4to8_128 (xxh3_byte_t const * p_data,
+                                    size_t              length,
+                                    xxh3_byte_t const * p_secret,
+                                    xxh3_u64_t          seed)
 {
-    for (size_t lane = 0; lane < 8; ++lane) {
-        const word64 data_word = load_le64(data + 8 * lane);
-        const word64 keyed_word = data_word ^ load_le64(secret + 8 * lane);
-        accumulator[lane ^ 1u] += data_word;
-        accumulator[lane] += (word64)(word32)keyed_word * (keyed_word >> 32);
+    /* Both casts widen a 32-bit value without loss; the length is < 9. */
+    xxh3_u64_t const first = (xxh3_u64_t)xxh3_core_read_le32(&p_data[0U]);
+    xxh3_u64_t const last =
+        (xxh3_u64_t)xxh3_core_read_le32(&p_data[length - 4U]);
+    xxh3_u64_t const keyed =
+        (first | (last << 32U))
+        ^ (secret_xor64(&p_secret[16U]) + short_seed(seed));
+    xxh3_hash128_t product =
+        mult64to128(keyed, g_prime64_1 + ((xxh3_u64_t)length << 2U));
+
+    product.high += product.low << 1U;
+    product.low ^= product.high >> 3U;
+    product.low = (product.low ^ (product.low >> 35U)) * g_prime_mx2;
+    product.low ^= product.low >> 28U;
+    product.high = avalanche(product.high);
+
+    return product;
+}
+
+/**
+ * @brief XXH3-128 of an input of 9 to 16 octets.
+ *
+ * @param[in] p_data   Input octets.
+ * @param[in] length   Input length, from 9 to 16.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_hash128_t len_9to16_128 (xxh3_byte_t const * p_data,
+                                     size_t              length,
+                                     xxh3_byte_t const * p_secret,
+                                     xxh3_u64_t          seed)
+{
+    xxh3_u64_t const first = xxh3_core_read_le64(&p_data[0U]);
+    xxh3_u64_t const last  = xxh3_core_read_le64(&p_data[length - 8U]);
+    xxh3_u64_t const mixed_first =
+        (first ^ last) ^ (secret_xor64(&p_secret[32U]) - seed);
+    xxh3_u64_t const mixed_last = last ^ (secret_xor64(&p_secret[48U]) + seed);
+    xxh3_hash128_t   product    = mult64to128(mixed_first, g_prime64_1);
+
+    /* The cast widens or keeps the length; it never truncates. */
+    product.low += ((xxh3_u64_t)length - 1U) << 54U;
+
+    /* The cast selects the low 32 bits; widening back is lossless. */
+    product.high +=
+        mixed_last + ((xxh3_u64_t)(xxh3_u32_t)mixed_last * (g_prime32_2 - 1U));
+    product.low ^= swap64(product.high);
+
+    xxh3_hash128_t hash = mult64to128(product.low, g_prime64_2);
+
+    hash.high += product.high * g_prime64_2;
+    hash.low  = avalanche(hash.low);
+    hash.high = avalanche(hash.high);
+
+    return hash;
+}
+
+/**
+ * @brief Mix sixteen input octets with sixteen secret octets.
+ *
+ * @param[in] p_data   Sixteen input octets.
+ * @param[in] p_secret Sixteen secret octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The folded product of the keyed halves.
+ */
+static inline xxh3_u64_t mix16 (xxh3_byte_t const * p_data,
+                                xxh3_byte_t const * p_secret,
+                                xxh3_u64_t          seed)
+{
+    xxh3_u64_t const low = xxh3_core_read_le64(&p_data[0U])
+                           ^ (xxh3_core_read_le64(&p_secret[0U]) + seed);
+    xxh3_u64_t const high = xxh3_core_read_le64(&p_data[8U])
+                            ^ (xxh3_core_read_le64(&p_secret[8U]) - seed);
+
+    return mul128_fold64(low, high);
+}
+
+/**
+ * @brief Mix two blocks of sixteen octets into a 128-bit accumulator.
+ *
+ * @param[in,out] p_acc    Accumulator.
+ * @param[in]     p_front  First block.
+ * @param[in]     p_back   Second block.
+ * @param[in]     p_secret Thirty-two secret octets.
+ * @param[in]     seed     Seed value.
+ */
+static inline void mix32 (xxh3_hash128_t *    p_acc,
+                          xxh3_byte_t const * p_front,
+                          xxh3_byte_t const * p_back,
+                          xxh3_byte_t const * p_secret,
+                          xxh3_u64_t          seed)
+{
+    p_acc->low += mix16(p_front, &p_secret[0U], seed);
+    p_acc->low ^=
+        xxh3_core_read_le64(&p_back[0U]) + xxh3_core_read_le64(&p_back[8U]);
+    p_acc->high += mix16(p_back, &p_secret[16U], seed);
+    p_acc->high ^=
+        xxh3_core_read_le64(&p_front[0U]) + xxh3_core_read_le64(&p_front[8U]);
+}
+
+/**
+ * @brief XXH3-64 of an input of 17 to 128 octets.
+ *
+ * @param[in] p_data   Input octets.
+ * @param[in] length   Input length, from 17 to 128.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_u64_t len_17to128_64 (xxh3_byte_t const * p_data,
+                                  size_t              length,
+                                  xxh3_byte_t const * p_secret,
+                                  xxh3_u64_t          seed)
+{
+    size_t const pair_count = ((length - 1U) / XXH3_MIX32_SIZE) + 1U;
+
+    /* The cast widens or keeps the length; it never truncates. */
+    xxh3_u64_t acc = (xxh3_u64_t)length * g_prime64_1;
+
+    /* Pairs are mixed from the innermost one outwards, as specified. */
+    for (size_t step = 0U; step < pair_count; step++)
+    {
+        size_t const pair   = (pair_count - 1U) - step;
+        size_t const front  = pair * XXH3_MIX16_SIZE;
+        size_t const back   = length - ((pair + 1U) * XXH3_MIX16_SIZE);
+        size_t const secret = pair * XXH3_MIX32_SIZE;
+
+        acc += mix16(&p_data[front], &p_secret[secret], seed);
+        acc += mix16(&p_data[back], &p_secret[secret + XXH3_MIX16_SIZE], seed);
     }
+
+    return avalanche(acc);
 }
 
-static inline void scramble_accumulators(word64 accumulator[restrict static 8],
-                                         const unsigned char *secret)
+/**
+ * @brief XXH3-64 of an input of 129 to 240 octets.
+ *
+ * @param[in] p_data   Input octets.
+ * @param[in] length   Input length, from 129 to 240.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_u64_t len_129to240_64 (xxh3_byte_t const * p_data,
+                                   size_t              length,
+                                   xxh3_byte_t const * p_secret,
+                                   xxh3_u64_t          seed)
 {
-    for (size_t lane = 0; lane < 8; ++lane) {
-        const word64 value = accumulator[lane];
-        accumulator[lane] = (value ^ (value >> 47) ^ load_le64(secret + 8 * lane)) * prime32_1;
+    size_t const round_count = length / XXH3_MIX16_SIZE;
+    size_t const last_secret = XXH3_MIN_SECRET_SIZE - XXH3_MIDSIZE_LASTOFFSET;
+
+    /* The cast widens or keeps the length; it never truncates. */
+    xxh3_u64_t acc = (xxh3_u64_t)length * g_prime64_1;
+
+    for (size_t step = 0U; step < XXH3_MIDSIZE_ROUNDS; step++)
+    {
+        size_t const offset = step * XXH3_MIX16_SIZE;
+
+        acc += mix16(&p_data[offset], &p_secret[offset], seed);
     }
-}
 
-/* Track stripe index, not block byte size: secret_length * 8 need not fit size_t. */
-static inline void consume_regular_stripe(word64 accumulator[static 8],
-                                           size_t *stripe_index,
-                                           const unsigned char *data,
-                                           const unsigned char *secret, size_t secret_length)
-{
-    accumulate_stripe(accumulator, data, secret + 8 * *stripe_index);
-    ++*stripe_index;
-    if (*stripe_index == (secret_length - 64) / 8) {
-        scramble_accumulators(accumulator, secret + (secret_length - 64));
-        *stripe_index = 0;
+    acc = avalanche(acc);
+
+    for (size_t step = XXH3_MIDSIZE_ROUNDS; step < round_count; step++)
+    {
+        size_t const offset = step * XXH3_MIX16_SIZE;
+        size_t const secret = ((step - XXH3_MIDSIZE_ROUNDS) * XXH3_MIX16_SIZE)
+                              + XXH3_MIDSIZE_STARTOFFSET;
+
+        acc += mix16(&p_data[offset], &p_secret[secret], seed);
     }
+
+    acc +=
+        mix16(&p_data[length - XXH3_MIX16_SIZE], &p_secret[last_secret], seed);
+
+    return avalanche(acc);
 }
 
-/* Common scalar/SIMD boundary. A null data pointer is valid for zero
- * regular stripes. The optional overlapping last stripe is independent. */
-static void consume_stripes(word64 accumulator[static 8], size_t *stripe_index,
-    const unsigned char *data, size_t stripe_count, const unsigned char *secret,
-    size_t secret_length, const unsigned char *last_stripe)
+/**
+ * @brief XXH3-128 of an input of 17 to 128 octets.
+ *
+ * @param[in] p_data   Input octets.
+ * @param[in] length   Input length, from 17 to 128.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_hash128_t len_17to128_128 (xxh3_byte_t const * p_data,
+                                       size_t              length,
+                                       xxh3_byte_t const * p_secret,
+                                       xxh3_u64_t          seed)
 {
-    const xxh3_backend_operations *const backend = xxh3_select_backend();
-    if (backend != nullptr) {
-        backend->accumulate(accumulator, stripe_index, data, stripe_count,
-                            secret, secret_length, last_stripe);
-        return;
+    size_t const   pair_count = ((length - 1U) / XXH3_MIX32_SIZE) + 1U;
+    xxh3_hash128_t acc        = { 0U, 0U };
+
+    /* The cast widens or keeps the length; it never truncates. */
+    acc.low = (xxh3_u64_t)length * g_prime64_1;
+
+    /* The order matters here: additions and exclusive-ors alternate. */
+    for (size_t step = 0U; step < pair_count; step++)
+    {
+        size_t const pair  = (pair_count - 1U) - step;
+        size_t const front = pair * XXH3_MIX16_SIZE;
+        size_t const back  = length - ((pair + 1U) * XXH3_MIX16_SIZE);
+
+        mix32(&acc,
+              &p_data[front],
+              &p_data[back],
+              &p_secret[pair * XXH3_MIX32_SIZE],
+              seed);
     }
-    for (size_t index = 0; index < stripe_count; ++index) {
-        consume_regular_stripe(accumulator, stripe_index, data + 64 * index,
-                               secret, secret_length);
+
+    return finish_medium128(acc, length, seed);
+}
+
+/**
+ * @brief XXH3-128 of an input of 129 to 240 octets.
+ *
+ * @param[in] p_data   Input octets.
+ * @param[in] length   Input length, from 129 to 240.
+ * @param[in] p_secret Secret of at least #XXH3_MIN_SECRET_SIZE octets.
+ * @param[in] seed     Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_hash128_t len_129to240_128 (xxh3_byte_t const * p_data,
+                                        size_t              length,
+                                        xxh3_byte_t const * p_secret,
+                                        xxh3_u64_t          seed)
+{
+    size_t const round_count = length / XXH3_MIX32_SIZE;
+    size_t const last_secret =
+        (XXH3_MIN_SECRET_SIZE - XXH3_MIDSIZE_LASTOFFSET) - XXH3_MIX16_SIZE;
+    xxh3_hash128_t acc = { 0U, 0U };
+
+    /* The cast widens or keeps the length; it never truncates. */
+    acc.low = (xxh3_u64_t)length * g_prime64_1;
+
+    for (size_t step = 0U; step < XXH3_MIDSIZE_ROUNDS128; step++)
+    {
+        size_t const offset = step * XXH3_MIX32_SIZE;
+
+        mix32(&acc,
+              &p_data[offset],
+              &p_data[offset + XXH3_MIX16_SIZE],
+              &p_secret[offset],
+              seed);
     }
-    if (last_stripe != nullptr) {
-        accumulate_stripe(accumulator, last_stripe, secret + (secret_length - 71));
+
+    acc.low  = avalanche(acc.low);
+    acc.high = avalanche(acc.high);
+
+    for (size_t step = XXH3_MIDSIZE_ROUNDS128; step < round_count; step++)
+    {
+        size_t const offset = step * XXH3_MIX32_SIZE;
+        size_t const secret =
+            ((step - XXH3_MIDSIZE_ROUNDS128) * XXH3_MIX32_SIZE)
+            + XXH3_MIDSIZE_STARTOFFSET;
+
+        mix32(&acc,
+              &p_data[offset],
+              &p_data[offset + XXH3_MIX16_SIZE],
+              &p_secret[secret],
+              seed);
     }
+
+    mix32(&acc,
+          &p_data[length - XXH3_MIX16_SIZE],
+          &p_data[length - XXH3_MIX32_SIZE],
+          &p_secret[last_secret],
+          0U - seed);
+
+    return finish_medium128(acc, length, seed);
 }
 
-static void accumulate_long(word64 accumulator[static 8], const unsigned char *data,
-                            size_t length, const unsigned char *secret, size_t secret_length)
+/**
+ * @brief Final step of the 128-bit hash of 17 to 240 octets.
+ *
+ * @param[in] acc    Accumulator after all mix32 steps.
+ * @param[in] length Input length.
+ * @param[in] seed   Seed value.
+ *
+ * @return The hash.
+ */
+static xxh3_hash128_t finish_medium128 (xxh3_hash128_t acc,
+                                        size_t         length,
+                                        xxh3_u64_t     seed)
 {
-    initialize_accumulators(accumulator);
-    size_t stripe_index = 0;
-    consume_stripes(accumulator, &stripe_index, data, (length - 1) / 64,
-                    secret, secret_length, data + (length - 64));
+    xxh3_hash128_t hash = { 0U, 0U };
+
+    /* The cast widens or keeps the length; it never truncates. */
+    xxh3_u64_t const high = ((acc.low * g_prime64_1) + (acc.high * g_prime64_4))
+                            + (((xxh3_u64_t)length - seed) * g_prime64_2);
+
+    hash.low  = avalanche(acc.low + acc.high);
+    hash.high = 0U - avalanche(high);
+
+    return hash;
 }
 
-static word64 merge_accumulators(const word64 accumulator[static 8],
-                                 const unsigned char *secret, word64 initial)
+/**
+ * @brief Run the stripe loop of a long input.
+ *
+ * @param[out] p_acc       #XXH3_ACCUMULATOR_COUNT accumulators.
+ * @param[in]  p_data      Input octets.
+ * @param[in]  length      Input length, more than #XXH3_SHORT_INPUT_MAX.
+ * @param[in]  p_secret    Secret of @p secret_size octets.
+ * @param[in]  secret_size At least #XXH3_MIN_SECRET_SIZE.
+ */
+static void hash_long_acc (xxh3_u64_t *        p_acc,
+                           xxh3_byte_t const * p_data,
+                           size_t              length,
+                           xxh3_byte_t const * p_secret,
+                           size_t              secret_size)
 {
-    word64 result = initial;
-    for (size_t lane = 0; lane < 8; lane += 2) {
-        result += multiply_fold64(accumulator[lane] ^ load_le64(secret + 8 * lane),
-            accumulator[lane + 1] ^ load_le64(secret + 8 * (lane + 1)));
+    /* Every stripe but the last is regular; the last one may overlap. */
+    size_t const stripe_count = (length - 1U) / XXH3_STRIPE_SIZE;
+    size_t       stripe_index = 0U;
+
+    xxh3_core_init_acc(p_acc);
+    xxh3_dispatch_accumulate(xxh3_backend_active(),
+                             p_acc,
+                             &stripe_index,
+                             p_data,
+                             stripe_count,
+                             p_secret,
+                             secret_size,
+                             &p_data[length - XXH3_STRIPE_SIZE]);
+}
+
+/**
+ * @brief Merge the eight accumulators into 64 bits.
+ *
+ * @param[in] p_acc    #XXH3_ACCUMULATOR_COUNT accumulators.
+ * @param[in] p_secret Sixty-four secret octets.
+ * @param[in] start    Initial value of the result.
+ *
+ * @return The merged value.
+ */
+static xxh3_u64_t merge_acc (xxh3_u64_t const *  p_acc,
+                             xxh3_byte_t const * p_secret,
+                             xxh3_u64_t          start)
+{
+    xxh3_u64_t result = start;
+
+    for (size_t lane = 0U; lane < XXH3_ACCUMULATOR_COUNT; lane += 2U)
+    {
+        size_t const offset = lane * XXH3_LANE_SIZE;
+
+        result += mul128_fold64(
+            p_acc[lane] ^ xxh3_core_read_le64(&p_secret[offset]),
+            p_acc[lane + 1U]
+                ^ xxh3_core_read_le64(&p_secret[offset + XXH3_LANE_SIZE]));
     }
-    return avalanche3(result);
+
+    return avalanche(result);
 }
 
-static inline word64 finalize_long64(const word64 accumulator[static 8],
-                                     const unsigned char *secret, word64 length)
-{
-    return merge_accumulators(accumulator, secret + 11, length * prime64_1);
-}
+/*** end of file ***/
 
-static inline xxh3_digest128 finalize_long128(const word64 accumulator[static 8],
-    const unsigned char *secret, size_t secret_length, word64 length)
-{
-    return (xxh3_digest128){
-        finalize_long64(accumulator, secret, length),
-        merge_accumulators(accumulator, secret + (secret_length - 75), ~(length * prime64_2))
-    };
-}
-
-void xxh3_derive_secret(unsigned char destination[static XXH3_DEFAULT_SECRET_LENGTH], word64 seed)
-{
-    const xxh3_backend_operations *const backend = xxh3_select_backend();
-    if (backend != nullptr) {
-        backend->derive_secret(destination, default_secret, seed);
-        return;
-    }
-    for (size_t offset = 0; offset < XXH3_DEFAULT_SECRET_LENGTH; offset += 16) {
-        store_le64(destination + offset, load_le64(default_secret + offset) + seed);
-        store_le64(destination + (offset + 8), load_le64(default_secret + (offset + 8)) - seed);
-    }
-}
-
-static word64 hash64_core(const unsigned char *data, size_t length,
-                          const unsigned char *secret, size_t secret_length, word64 seed)
-{
-    if (length <= 16) return hash_short64(data, length, secret, seed);
-    if (length <= XXH3_SHORT_LIMIT) return hash_medium64(data, length, secret, seed);
-    word64 accumulator[8];
-    accumulate_long(accumulator, data, length, secret, secret_length);
-    return finalize_long64(accumulator, secret, (word64)length);
-}
-
-static xxh3_digest128 hash128_core(const unsigned char *data, size_t length,
-                                  const unsigned char *secret, size_t secret_length, word64 seed)
-{
-    if (length <= 16) return hash_short128(data, length, secret, seed);
-    if (length <= XXH3_SHORT_LIMIT) return hash_medium128(data, length, secret, seed);
-    word64 accumulator[8];
-    accumulate_long(accumulator, data, length, secret, secret_length);
-    return finalize_long128(accumulator, secret, secret_length, (word64)length);
-}
-
-/* Public one-shot entry points. */
-word64 xxh3_hash64(const void *data, size_t length)
-{
-    assert(data != nullptr || length == 0);
-    return hash64_core(data, length, default_secret, sizeof default_secret, 0);
-}
-
-xxh3_digest128 xxh3_hash128(const void *data, size_t length)
-{
-    assert(data != nullptr || length == 0);
-    return hash128_core(data, length, default_secret, sizeof default_secret, 0);
-}
-
-word64 xxh3_hash64_seeded(const void *data, size_t length, word64 seed)
-{
-    assert(data != nullptr || length == 0);
-    if (length <= XXH3_SHORT_LIMIT || seed == 0)
-        return hash64_core(data, length, default_secret, sizeof default_secret, seed);
-    unsigned char secret[XXH3_DEFAULT_SECRET_LENGTH];
-    xxh3_derive_secret(secret, seed);
-    return hash64_core(data, length, secret, sizeof secret, 0);
-}
-
-xxh3_digest128 xxh3_hash128_seeded(const void *data, size_t length, word64 seed)
-{
-    assert(data != nullptr || length == 0);
-    if (length <= XXH3_SHORT_LIMIT || seed == 0)
-        return hash128_core(data, length, default_secret, sizeof default_secret, seed);
-    unsigned char secret[XXH3_DEFAULT_SECRET_LENGTH];
-    xxh3_derive_secret(secret, seed);
-    return hash128_core(data, length, secret, sizeof secret, 0);
-}
-
-word64 xxh3_hash64_secret(const void *data, size_t length, const void *secret, size_t secret_length)
-{
-    assert(data != nullptr || length == 0);
-    assert(secret != nullptr && secret_length >= XXH3_MIN_SECRET_LENGTH);
-    return hash64_core(data, length, secret, secret_length, 0);
-}
-
-xxh3_digest128 xxh3_hash128_secret(const void *data, size_t length, const void *secret, size_t secret_length)
-{
-    assert(data != nullptr || length == 0);
-    assert(secret != nullptr && secret_length >= XXH3_MIN_SECRET_LENGTH);
-    return hash128_core(data, length, secret, secret_length, 0);
-}
-
-word64 xxh3_hash64_secret_seeded(const void *data, size_t length, const void *secret,
-                                 size_t secret_length, word64 seed)
-{
-    assert(secret != nullptr && secret_length >= XXH3_MIN_SECRET_LENGTH);
-    if (length <= XXH3_SHORT_LIMIT) return xxh3_hash64_seeded(data, length, seed);
-    return xxh3_hash64_secret(data, length, secret, secret_length);
-}
-
-xxh3_digest128 xxh3_hash128_secret_seeded(const void *data, size_t length, const void *secret,
-                                         size_t secret_length, word64 seed)
-{
-    assert(secret != nullptr && secret_length >= XXH3_MIN_SECRET_LENGTH);
-    if (length <= XXH3_SHORT_LIMIT) return xxh3_hash128_seeded(data, length, seed);
-    return xxh3_hash128_secret(data, length, secret, secret_length);
-}
-
-void xxh3_canonical64(unsigned char destination[static 8], word64 digest)
-{
-    for (unsigned index = 0; index < 8; ++index) {
-        destination[index] = (unsigned char)(octet)(digest >> (56 - 8 * index));
-    }
-}
-
-void xxh3_canonical128(unsigned char destination[static 16], xxh3_digest128 digest)
-{
-    xxh3_canonical64(destination, digest.high);
-    xxh3_canonical64(destination + 8, digest.low);
-}
-
-/* Streaming mode shares the same primitives. It buffers short input until
- * the algorithm switches at octet 241, then holds at most one pending stripe
- * plus its predecessor, allowing the final overlapping stripe to be formed. */
-void xxh3_stream_init_seeded(xxh3_stream *state, word64 seed)
-{
-    assert(state != nullptr);
-    *state = (xxh3_stream){ .seed = seed, .secret_length = XXH3_DEFAULT_SECRET_LENGTH };
-    initialize_accumulators(state->accumulators);
-    if (seed != 0) xxh3_derive_secret(state->derived_secret, seed);
-}
-
-void xxh3_stream_init(xxh3_stream *state)
-{
-    xxh3_stream_init_seeded(state, 0);
-}
-
-void xxh3_stream_init_secret_seeded(xxh3_stream *state, const void *secret,
-                                    size_t secret_length, word64 seed)
-{
-    assert(state != nullptr);
-    assert(secret != nullptr && secret_length >= XXH3_MIN_SECRET_LENGTH);
-    *state = (xxh3_stream){ .seed = seed, .borrowed_secret = secret, .secret_length = secret_length };
-    initialize_accumulators(state->accumulators);
-}
-
-void xxh3_stream_init_secret(xxh3_stream *state, const void *secret, size_t secret_length)
-{
-    xxh3_stream_init_secret_seeded(state, secret, secret_length, 0);
-    state->custom_short_secret = true;
-}
-
-static const unsigned char *stream_long_secret(const xxh3_stream *state)
-{
-    if (state->borrowed_secret != nullptr) return state->borrowed_secret;
-    if (state->seed != 0) return state->derived_secret;
-    return default_secret;
-}
-
-static const unsigned char *stream_short_secret(const xxh3_stream *state)
-{
-    return state->custom_short_secret ? state->borrowed_secret : default_secret;
-}
-
-/* The caller guarantees a positive count. Only the last regular stripe
- * needs to be retained for construction of the overlapping final stripe. */
-static void stream_consume(xxh3_stream *state, const unsigned char *data,
-                           size_t stripe_count, const unsigned char *secret)
-{
-    consume_stripes(state->accumulators, &state->stripe_index, data, stripe_count,
-                    secret, state->secret_length, nullptr);
-    memcpy(state->previous_stripe, data + (stripe_count - 1) * XXH3_STRIPE_LENGTH,
-           XXH3_STRIPE_LENGTH);
-}
-
-static void stream_append_long(xxh3_stream *state, const unsigned char *data, size_t length)
-{
-    if (length == 0) return;
-    const unsigned char *secret = stream_long_secret(state);
-    if (state->pending_length != 0) {
-        const size_t free_space = XXH3_STRIPE_LENGTH - state->pending_length;
-        const size_t copied = length < free_space ? length : free_space;
-        if (copied != 0) {
-            memcpy(state->pending_stripe + state->pending_length, data, copied);
-        }
-        state->pending_length += copied;
-        if (length == copied) return;
-        data += copied;
-        length -= copied;
-        stream_consume(state, state->pending_stripe, 1, secret);
-        state->pending_length = 0;
-    }
-    /* Keep at least one octet pending, even if a stripe ends at this update. */
-    if (length > XXH3_STRIPE_LENGTH) {
-        const size_t stripe_count = (length - 1) / XXH3_STRIPE_LENGTH;
-        const size_t consumed_length = stripe_count * XXH3_STRIPE_LENGTH;
-        stream_consume(state, data, stripe_count, secret);
-        data += consumed_length;
-        length -= consumed_length;
-    }
-    memcpy(state->pending_stripe, data, length);
-    state->pending_length = length;
-}
-
-void xxh3_stream_update(xxh3_stream *state, const void *data, size_t length)
-{
-    assert(state != nullptr);
-    assert(data != nullptr || length == 0);
-    if (length == 0) return;
-    state->total_length += (word64)length;
-    if (!state->long_mode) {
-        if (length <= XXH3_SHORT_LIMIT - state->short_length) {
-            memcpy(state->short_data + state->short_length, data, length);
-            state->short_length += length;
-            return;
-        }
-        state->long_mode = true;
-        stream_append_long(state, state->short_data, state->short_length);
-    }
-    stream_append_long(state, data, length);
-}
-
-static void stream_final_accumulators(const xxh3_stream *state, word64 accumulator[static 8])
-{
-    memcpy(accumulator, state->accumulators, sizeof state->accumulators);
-    const unsigned char *secret = stream_long_secret(state);
-    unsigned char last_stripe[XXH3_STRIPE_LENGTH];
-    const size_t prefix_length = XXH3_STRIPE_LENGTH - state->pending_length;
-    if (prefix_length != 0) {
-        memcpy(last_stripe, state->previous_stripe + state->pending_length, prefix_length);
-    }
-    memcpy(last_stripe + prefix_length, state->pending_stripe, state->pending_length);
-    size_t stripe_index = state->stripe_index;
-    consume_stripes(accumulator, &stripe_index, nullptr, 0, secret,
-                    state->secret_length, last_stripe);
-}
-
-word64 xxh3_stream_digest64(const xxh3_stream *state)
-{
-    assert(state != nullptr);
-    if (!state->long_mode) {
-        return hash64_core(state->short_data, state->short_length,
-                           stream_short_secret(state), state->secret_length, state->seed);
-    }
-    word64 accumulator[8];
-    stream_final_accumulators(state, accumulator);
-    return finalize_long64(accumulator, stream_long_secret(state), state->total_length);
-}
-
-xxh3_digest128 xxh3_stream_digest128(const xxh3_stream *state)
-{
-    assert(state != nullptr);
-    if (!state->long_mode) {
-        return hash128_core(state->short_data, state->short_length,
-                            stream_short_secret(state), state->secret_length, state->seed);
-    }
-    word64 accumulator[8];
-    stream_final_accumulators(state, accumulator);
-    return finalize_long128(accumulator, stream_long_secret(state), state->secret_length, state->total_length);
-}

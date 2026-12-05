@@ -1,96 +1,205 @@
-/* AVX512 XXH3 backend. Compile this translation unit only for its
- * required ISA. It contains no initialization or feature detection. */
-#include "xxh3_dispatch.h"
+/*
+ * SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) 2026 FredericCJF
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at mozilla.org/MPL/2.0/.
+ */
+
+/**
+ * @file
+ * @brief AVX-512F kernel of the long-input algorithm (private).
+ *
+ * @details One 512-bit vector holds the eight accumulators and stays in a
+ * register for the whole call. Each lane computes, modulo 2^64,
+ * acc += swap(data) + low32(data ^ key) * high32(data ^ key).
+ *
+ * Deviation DEV-02: this file uses compiler intrinsics and copies octets
+ * into vector objects with memcpy(); it is compiled with -mavx512f only.
+ */
+
+#include "avx512_xxh3.h"
+
 #include <immintrin.h>
 #include <limits.h>
+#include <stddef.h>
 #include <string.h>
 
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
-#error "This SIMD backend requires little-endian object representation"
-#endif
-static_assert(CHAR_BIT == 8);
-static_assert(sizeof(xxh3_word64) == 8);
-static_assert(sizeof(__m512i) == 64);
+#include "libxxh3/xxh3.h"
+#include "xxh3_core.h"
 
-static inline __m512i load_vector(const void *source)
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
+#if (__BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
+#error "The AVX-512 kernel requires a little-endian target."
+#endif
+#else
+#error "The AVX-512 kernel requires a compiler that reports byte order."
+#endif
+
+/** Octets in one vector: exactly one stripe. */
+#define AVX512_VECTOR_SIZE (64U)
+
+#if CHAR_BIT != 8
+#error "the SIMD kernels need 8-bit bytes"
+#endif
+
+static_assert(8U == sizeof(xxh3_u64_t), "a 64-bit lane has no padding");
+static_assert(AVX512_VECTOR_SIZE == sizeof(__m512i), "vector size");
+static_assert(0U == (XXH3_DEFAULT_SECRET_SIZE % AVX512_VECTOR_SIZE),
+              "the secret is a whole number of vectors");
+
+static __m512i avx512_load_vector (void const * p_source);
+static void    avx512_store_vector (void * p_destination, __m512i value);
+static __m512i avx512_accumulate_vector (__m512i             acc,
+                                         xxh3_byte_t const * p_data,
+                                         xxh3_byte_t const * p_secret);
+static __m512i avx512_scramble_vector (__m512i             acc,
+                                       xxh3_byte_t const * p_secret);
+
+void avx512_xxh3_accumulate (xxh3_u64_t *        p_acc,
+                             size_t *            p_stripe_index,
+                             xxh3_byte_t const * p_data,
+                             size_t              stripe_count,
+                             xxh3_byte_t const * p_secret,
+                             size_t              secret_size,
+                             xxh3_byte_t const * p_last_stripe)
 {
-    __m512i value;
-    memcpy(&value, source, sizeof value);
+    size_t const block_stripes   = xxh3_core_stripes_per_block(secret_size);
+    size_t const scramble_offset = secret_size - XXH3_STRIPE_SIZE;
+    size_t       position        = *p_stripe_index;
+    size_t       stripe          = 0U;
+    __m512i      acc             = avx512_load_vector(&p_acc[0U]);
+
+    /* Each batch ends at the end of the input or of the current block. */
+    while (stripe < stripe_count)
+    {
+        size_t const remaining = stripe_count - stripe;
+        size_t const room      = block_stripes - position;
+        size_t const batch     = (remaining < room) ? remaining : room;
+
+        for (size_t step = 0U; step < batch; step++)
+        {
+            acc = avx512_accumulate_vector(
+                acc,
+                &p_data[(stripe + step) * XXH3_STRIPE_SIZE],
+                &p_secret[(position + step) * XXH3_SECRET_CONSUME_RATE]);
+        }
+
+        stripe += batch;
+        position += batch;
+
+        if (block_stripes == position)
+        {
+            acc      = avx512_scramble_vector(acc, &p_secret[scramble_offset]);
+            position = 0U;
+        }
+    }
+
+    if (NULL != p_last_stripe)
+    {
+        acc = avx512_accumulate_vector(
+            acc,
+            p_last_stripe,
+            &p_secret[scramble_offset - XXH3_SECRET_LASTACC_START]);
+    }
+
+    avx512_store_vector(&p_acc[0U], acc);
+    *p_stripe_index = position;
+}
+
+void avx512_xxh3_derive_secret (xxh3_u64_t          seed,
+                                xxh3_byte_t const * p_base,
+                                xxh3_byte_t *       p_secret)
+{
+    /* Even 64-bit words get the seed added, odd ones subtracted. */
+    xxh3_u64_t const seed_lanes[AVX512_VECTOR_SIZE / XXH3_LANE_SIZE] = {
+        seed, 0U - seed, seed, 0U - seed, seed, 0U - seed, seed, 0U - seed
+    };
+    __m512i const seed_vector = avx512_load_vector(seed_lanes);
+
+    for (size_t offset = 0U; offset < XXH3_DEFAULT_SECRET_SIZE;
+         offset += AVX512_VECTOR_SIZE)
+    {
+        avx512_store_vector(
+            &p_secret[offset],
+            _mm512_add_epi64(avx512_load_vector(&p_base[offset]), seed_vector));
+    }
+}
+
+/**
+ * @brief Load sixty-four octets into a vector, without alignment needs.
+ *
+ * @param[in] p_source Sixty-four octets.
+ *
+ * @return The vector.
+ */
+static __m512i avx512_load_vector (void const * p_source)
+{
+    __m512i value = _mm512_setzero_si512();
+
+    (void)memcpy(&value, p_source, sizeof(value));
+
     return value;
 }
 
-static inline void store_vector(void *destination, __m512i value)
+/**
+ * @brief Store a vector into sixty-four octets, without alignment needs.
+ *
+ * @param[out] p_destination Sixty-four octets.
+ * @param[in]  value         Vector to store.
+ */
+static void avx512_store_vector (void * p_destination, __m512i value)
 {
-    memcpy(destination, &value, sizeof value);
+    (void)memcpy(p_destination, &value, sizeof(value));
 }
 
-static inline __m512i accumulate_lanes(__m512i accumulator,
-    const unsigned char *data, const unsigned char *secret)
+/**
+ * @brief Accumulate all eight lanes of one stripe.
+ *
+ * @param[in] acc      Eight accumulators.
+ * @param[in] p_data   Sixty-four input octets.
+ * @param[in] p_secret Sixty-four secret octets.
+ *
+ * @return The updated accumulators.
+ */
+static __m512i avx512_accumulate_vector (__m512i             acc,
+                                         xxh3_byte_t const * p_data,
+                                         xxh3_byte_t const * p_secret)
 {
-    const __m512i data_words = load_vector(data);
-    const __m512i keyed_words = _mm512_xor_si512(data_words, load_vector(secret));
-    const __m512i products = _mm512_mul_epu32(keyed_words, _mm512_srli_epi64(keyed_words, 32));
-    /* Swap adjacent 64-bit words inside each 128-bit sublane. */
-    const __m512i swapped_words = _mm512_shuffle_epi32(data_words, (_MM_PERM_ENUM)0x4e);
-    return _mm512_add_epi64(_mm512_add_epi64(accumulator, swapped_words), products);
+    __m512i const data  = avx512_load_vector(p_data);
+    __m512i const keyed = _mm512_xor_si512(data, avx512_load_vector(p_secret));
+    __m512i const product =
+        _mm512_mul_epu32(keyed, _mm512_srli_epi64(keyed, 32));
+
+    /* Swapping 64-bit words in each 128-bit lane pairs the neighbours. */
+    __m512i const swapped = _mm512_shuffle_epi32(data, _MM_PERM_BADC);
+
+    return _mm512_add_epi64(_mm512_add_epi64(acc, swapped), product);
 }
 
-static inline __m512i scramble_lanes(__m512i accumulator, const unsigned char *secret)
+/**
+ * @brief Scramble the eight accumulators at the end of a block.
+ *
+ * @param[in] acc      Eight accumulators.
+ * @param[in] p_secret Sixty-four secret octets.
+ *
+ * @return The scrambled accumulators.
+ */
+static __m512i avx512_scramble_vector (__m512i             acc,
+                                       xxh3_byte_t const * p_secret)
 {
-    const __m512i prime = _mm512_set1_epi64(0x9e3779b1LL);
-    const __m512i mixed = _mm512_xor_si512(_mm512_xor_si512(accumulator,
-        _mm512_srli_epi64(accumulator, 47)), load_vector(secret));
-    const __m512i low_products = _mm512_mul_epu32(mixed, prime);
-    const __m512i high_products = _mm512_mul_epu32(_mm512_srli_epi64(mixed, 32), prime);
-    return _mm512_add_epi64(low_products, _mm512_slli_epi64(high_products, 32));
+    __m512i const prime = _mm512_set1_epi64(XXH3_PRIME32_1);
+    __m512i const mixed =
+        _mm512_xor_si512(_mm512_xor_si512(acc, _mm512_srli_epi64(acc, 47)),
+                         avx512_load_vector(p_secret));
+
+    /* A 64 by 32-bit product from two 32 by 32-bit products. */
+    __m512i const low  = _mm512_mul_epu32(mixed, prime);
+    __m512i const high = _mm512_mul_epu32(_mm512_srli_epi64(mixed, 32), prime);
+
+    return _mm512_add_epi64(low, _mm512_slli_epi64(high, 32));
 }
 
-/* Keep every accumulator vector live across stripes and secret blocks. */
-static void accumulate(
-    xxh3_word64 accumulator[static 8], size_t *stripe_index,
-    const unsigned char *data, size_t stripe_count,
-    const unsigned char *secret, size_t secret_length,
-    const unsigned char *last_stripe)
-{
-    __m512i lanes_0 = load_vector(accumulator + 0);
-    const size_t stripes_per_block = (secret_length - 64) / 8;
-    size_t position = *stripe_index;
-    while (stripe_count != 0) {
-        const size_t remaining = stripes_per_block - position;
-        const size_t batch = stripe_count < remaining ? stripe_count : remaining;
-        const unsigned char *stripe_secret = secret + 8 * position;
-        for (size_t index = 0; index < batch; ++index) {
-            lanes_0 = accumulate_lanes(lanes_0, data + 0, stripe_secret + 0);
-            data += 64;
-            stripe_secret += 8;
-        }
-        position += batch;
-        stripe_count -= batch;
-        if (position == stripes_per_block) {
-            const unsigned char *scramble_secret = secret + (secret_length - 64);
-            lanes_0 = scramble_lanes(lanes_0, scramble_secret + 0);
-            position = 0;
-        }
-    }
-    if (last_stripe != nullptr) {
-        const unsigned char *last_secret = secret + (secret_length - 71);
-        lanes_0 = accumulate_lanes(lanes_0, last_stripe + 0, last_secret + 0);
-    }
-    store_vector(accumulator + 0, lanes_0);
-    *stripe_index = position;
-}
+/*** end of file ***/
 
-static void derive_secret(unsigned char destination[static XXH3_DEFAULT_SECRET_LENGTH],
-    const unsigned char base_secret[static XXH3_DEFAULT_SECRET_LENGTH], xxh3_word64 seed)
-{
-    const xxh3_word64 seed_lanes[8] = {seed, -seed, seed, -seed, seed, -seed, seed, -seed};
-    const __m512i seed_vector = load_vector(seed_lanes);
-    for (size_t offset = 0; offset < XXH3_DEFAULT_SECRET_LENGTH; offset += 64) {
-        store_vector(destination + offset,
-            _mm512_add_epi64(load_vector(base_secret + offset), seed_vector));
-    }
-}
-
-const xxh3_backend_operations xxh3_avx512_operations = {
-    .kind = XXH3_BACKEND_AVX512, .accumulate = accumulate, .derive_secret = derive_secret
-};

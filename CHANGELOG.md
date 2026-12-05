@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). The public
+API is made of the three headers under `inc/libxxh3/`. The ABI is made of
+the symbols exported by the shared library together with the layout of
+`xxh3_stream_t`.
+
+## [Unreleased]
+
+### Added
+
+- XXH3-64 and XXH3-128 hashing (xxHash specification v0.2.0) in strictly
+  conforming ISO C23. Each width has a default, a seeded, a custom-secret
+  and a secret-and-seed variant, in one call or streamed.
+- Status codes (`xxh3_status_t`) for every fallible function. Outputs are
+  written only on success.
+- Streams that are complete types, can be copied, and give digests at any
+  point without being consumed. Their invariants are checked before every
+  operation.
+- Secret derivation and canonical (big-endian) forms.
+- Runtime selection between a scalar kernel and SSE2, AVX2, AVX-512,
+  NEON, SVE2 and RVV kernels, with `xxh3_backend_active()`,
+  `xxh3_backend_is_available()` and `xxh3_backend_name()`.
+- Static and shared libraries (SONAME `libxxh3.so.1`, exports restricted
+  by a version script), a CMake package (`libxxh3::xxh3`,
+  `libxxh3::xxh3_static`, `libxxh3::xxh3_shared`), a pkg-config file and
+  CPack archives.
+- Tests:
+  - golden vectors generated with libxxhash;
+  - API contract tests;
+  - direct kernel tests against an oracle;
+  - a differential test against libxxhash.
+- A usage example and a throughput benchmark.
+
+[unreleased]: https://github.com/FredericCJ/libxxh3/commits/main

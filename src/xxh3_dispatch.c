@@ -1,129 +1,179 @@
-/* Baseline-ISA dispatch. Scalar-only builds use ISO C23 exclusively.
- * No feature result is cached by this library and no SIMD instruction is
- * executed here. Do not enable optional ISAs globally. */
+/*
+ * SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) 2026 FredericCJF
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at mozilla.org/MPL/2.0/.
+ */
+
+/**
+ * @file
+ * @brief Routing of stripe accumulation to the active kernel (private).
+ *
+ * @details The build defines XXH3_HAVE_<ISA> for every SIMD kernel linked
+ * into the library. In a scalar-only build this file contains no switch at
+ * all and calls the scalar kernel directly.
+ *
+ * WARNING: This file is compiled for the baseline instruction set. It must
+ * only call kernels that xxh3_backend_active() has selected.
+ *
+ * The diagram doc/diagrams/dispatch.dot shows the call path from the
+ * public interface to the kernels:
+ * @dotfile dispatch.dot "Call path from the public interface to the kernels"
+ */
+
 #include "xxh3_dispatch.h"
 
-#if defined(XXH3_ENABLE_SSE2) || defined(XXH3_ENABLE_AVX2) || defined(XXH3_ENABLE_AVX512)
-#if !defined(__x86_64__) || !defined(__GNUC__) || defined(__AVX__)
-#error "x86 runtime dispatch requires a GNU-compatible baseline x86-64 target"
-#endif
-#endif
-#if defined(XXH3_ENABLE_NEON) || defined(XXH3_ENABLE_SVE2)
-#if !defined(__linux__) || !defined(__aarch64__) || defined(__ARM_FEATURE_SVE)
-#error "Arm runtime dispatch requires baseline AArch64 Linux"
-#endif
-#include <sys/auxv.h>
-#include <asm/hwcap.h>
-#endif
-#if defined(XXH3_ENABLE_RVV)
-#if !defined(__linux__) || !defined(__riscv) || defined(__riscv_vector)
-#error "RVV runtime dispatch requires baseline RISC-V Linux"
-#endif
-#include <sys/auxv.h>
-#include <sys/prctl.h>
+#include <stddef.h>
+
+#include "libxxh3/xxh3.h"
+#include "libxxh3/xxh3_backend.h"
+#include "scalar_xxh3.h"
+
+#if defined(XXH3_HAVE_SSE2) || defined(XXH3_HAVE_AVX2)                         \
+    || defined(XXH3_HAVE_AVX512) || defined(XXH3_HAVE_NEON)                    \
+    || defined(XXH3_HAVE_SVE2) || defined(XXH3_HAVE_RVV)
+/** Defined when at least one SIMD kernel is linked into the library. */
+#define XXH3_DISPATCH_SIMD (1)
 #endif
 
-bool xxh3_backend_available(xxh3_backend backend)
+#ifdef XXH3_HAVE_SSE2
+#include "x86/sse2_xxh3.h"
+#endif
+#ifdef XXH3_HAVE_AVX2
+#include "x86/avx2_xxh3.h"
+#endif
+#ifdef XXH3_HAVE_AVX512
+#include "x86/avx512_xxh3.h"
+#endif
+#ifdef XXH3_HAVE_NEON
+#include "arm/neon_xxh3.h"
+#endif
+#ifdef XXH3_HAVE_SVE2
+#include "arm/sve2_xxh3.h"
+#endif
+#ifdef XXH3_HAVE_RVV
+#include "riscv/rvv_xxh3.h"
+#endif
+
+/* clang-format off */
+void xxh3_dispatch_accumulate (xxh3_backend_t      backend,
+                               xxh3_u64_t *        p_acc,
+                               size_t *            p_stripe_index,
+                               xxh3_byte_t const * p_data,
+                               size_t              stripe_count,
+                               xxh3_byte_t const * p_secret,
+                               size_t              secret_size,
+                               xxh3_byte_t const * p_last_stripe)
 {
-    switch (backend) {
-    case XXH3_BACKEND_SCALAR: return true;
-#if defined(XXH3_ENABLE_SSE2)
-    case XXH3_BACKEND_SSE2: return __builtin_cpu_supports("sse2") != 0;
-#endif
-#if defined(XXH3_ENABLE_AVX2)
-    case XXH3_BACKEND_AVX2: return __builtin_cpu_supports("avx2") != 0;
-#endif
-#if defined(XXH3_ENABLE_AVX512)
-    case XXH3_BACKEND_AVX512: return __builtin_cpu_supports("avx512f") != 0 &&
-                                    __builtin_cpu_supports("avx2") != 0;
-#endif
-#if defined(XXH3_ENABLE_NEON)
-    case XXH3_BACKEND_NEON: return (getauxval(AT_HWCAP) & HWCAP_ASIMD) != 0;
-#endif
-#if defined(XXH3_ENABLE_SVE2)
-    case XXH3_BACKEND_SVE2:
-        return (getauxval(AT_HWCAP) & HWCAP_SVE) != 0 &&
-               (getauxval(AT_HWCAP2) & HWCAP2_SVE2) != 0;
-#endif
-#if defined(XXH3_ENABLE_RVV)
-    case XXH3_BACKEND_RVV:
-        /* Linux ELF HWCAP V bit: alphabet index of V (21). Unlike a
-         * hardware-only query, auxv reports availability to ELF userspace. */
-        if ((getauxval(AT_HWCAP) & (1UL << 21)) == 0) return false;
-#if defined(PR_RISCV_V_GET_CONTROL) && defined(PR_RISCV_V_VSTATE_CTRL_CUR_MASK) && defined(PR_RISCV_V_VSTATE_CTRL_OFF)
-        /* Respect a thread explicitly opting out of vector state. Do not
-         * change its policy. On older kernels, rely on ELF HWCAP. */
-        {
-            const int control = prctl(PR_RISCV_V_GET_CONTROL, 0UL, 0UL, 0UL, 0UL);
-            if (control >= 0 &&
-                ((unsigned int)control & PR_RISCV_V_VSTATE_CTRL_CUR_MASK) == PR_RISCV_V_VSTATE_CTRL_OFF)
-                return false;
-        }
-#endif
-        return true;
-#endif
-    default: return false;
+#ifdef XXH3_DISPATCH_SIMD
+    switch (backend)
+    {
+#    ifdef XXH3_HAVE_AVX512
+        case XXH3_BACKEND_AVX512:
+            avx512_xxh3_accumulate(p_acc, p_stripe_index, p_data,
+                                   stripe_count, p_secret, secret_size,
+                                   p_last_stripe);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_AVX2
+        case XXH3_BACKEND_AVX2:
+            avx2_xxh3_accumulate(p_acc, p_stripe_index, p_data,
+                                 stripe_count, p_secret, secret_size,
+                                 p_last_stripe);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_SSE2
+        case XXH3_BACKEND_SSE2:
+            sse2_xxh3_accumulate(p_acc, p_stripe_index, p_data,
+                                 stripe_count, p_secret, secret_size,
+                                 p_last_stripe);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_SVE2
+        case XXH3_BACKEND_SVE2:
+            sve2_xxh3_accumulate(p_acc, p_stripe_index, p_data,
+                                 stripe_count, p_secret, secret_size,
+                                 p_last_stripe);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_NEON
+        case XXH3_BACKEND_NEON:
+            neon_xxh3_accumulate(p_acc, p_stripe_index, p_data,
+                                 stripe_count, p_secret, secret_size,
+                                 p_last_stripe);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_RVV
+        case XXH3_BACKEND_RVV:
+            rvv_xxh3_accumulate(p_acc, p_stripe_index, p_data,
+                                stripe_count, p_secret, secret_size,
+                                p_last_stripe);
+        break;
+#    endif
+        default:
+            /* The scalar kernel runs whenever no SIMD kernel is active. */
+            scalar_xxh3_accumulate(p_acc, p_stripe_index, p_data,
+                                   stripe_count, p_secret, secret_size,
+                                   p_last_stripe);
+        break;
     }
+#else
+    /* Only the scalar kernel exists in this build. */
+    (void)backend;
+    scalar_xxh3_accumulate(p_acc, p_stripe_index, p_data, stripe_count,
+                           p_secret, secret_size, p_last_stripe);
+#endif
 }
 
-const char *xxh3_backend_name(xxh3_backend backend)
+void xxh3_dispatch_derive_secret (xxh3_u64_t          seed,
+                                  xxh3_byte_t const * p_base,
+                                  xxh3_byte_t *       p_secret)
 {
-    switch (backend) {
-    case XXH3_BACKEND_SCALAR: return "scalar";
-    case XXH3_BACKEND_SSE2: return "sse2";
-    case XXH3_BACKEND_AVX2: return "avx2";
-    case XXH3_BACKEND_AVX512: return "avx512";
-    case XXH3_BACKEND_NEON: return "neon";
-    case XXH3_BACKEND_SVE2: return "sve2";
-    case XXH3_BACKEND_RVV: return "rvv";
-    default: return "unknown";
+#ifdef XXH3_DISPATCH_SIMD
+    switch (xxh3_backend_active())
+    {
+#    ifdef XXH3_HAVE_AVX512
+        case XXH3_BACKEND_AVX512:
+            avx512_xxh3_derive_secret(seed, p_base, p_secret);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_AVX2
+        case XXH3_BACKEND_AVX2:
+            avx2_xxh3_derive_secret(seed, p_base, p_secret);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_SSE2
+        case XXH3_BACKEND_SSE2:
+            sse2_xxh3_derive_secret(seed, p_base, p_secret);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_SVE2
+        case XXH3_BACKEND_SVE2:
+            sve2_xxh3_derive_secret(seed, p_base, p_secret);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_NEON
+        case XXH3_BACKEND_NEON:
+            neon_xxh3_derive_secret(seed, p_base, p_secret);
+        break;
+#    endif
+#    ifdef XXH3_HAVE_RVV
+        case XXH3_BACKEND_RVV:
+            rvv_xxh3_derive_secret(seed, p_base, p_secret);
+        break;
+#    endif
+        default:
+            /* The scalar kernel runs whenever no SIMD kernel is active. */
+            scalar_xxh3_derive_secret(seed, p_base, p_secret);
+        break;
     }
+#else
+    scalar_xxh3_derive_secret(seed, p_base, p_secret);
+#endif
 }
+/* clang-format on */
 
-/* Immutable table, ordered by ISA preference within each architecture.
- * Different architectures cannot have simultaneous entries in one build. */
-static const xxh3_backend_operations *const candidates[] = {
-#if defined(XXH3_ENABLE_AVX512)
-    &xxh3_avx512_operations,
-#endif
-#if defined(XXH3_ENABLE_AVX2)
-    &xxh3_avx2_operations,
-#endif
-#if defined(XXH3_ENABLE_SSE2)
-    &xxh3_sse2_operations,
-#endif
-#if defined(XXH3_ENABLE_SVE2)
-    &xxh3_sve2_operations,
-#endif
-#if defined(XXH3_ENABLE_NEON)
-    &xxh3_neon_operations,
-#endif
-#if defined(XXH3_ENABLE_RVV)
-    &xxh3_rvv_operations,
-#endif
-    nullptr
-};
+/*** end of file ***/
 
-const xxh3_backend_operations *xxh3_select_backend(void)
-{
-    for (size_t index = 0; candidates[index] != nullptr; ++index) {
-        const xxh3_backend_operations *const candidate = candidates[index];
-#if defined(XXH3_TEST_FORCE_BACKEND)
-        /* Test-only selection. Never bypass hardware/OS capability checks. */
-        if (candidate->kind != XXH3_TEST_FORCE_BACKEND) continue;
-#endif
-        if (xxh3_backend_available(candidate->kind)) return candidate;
-    }
-    return nullptr;
-}
-
-xxh3_backend xxh3_backend_active(void)
-{
-    const xxh3_backend_operations *const backend = xxh3_select_backend();
-    return backend == nullptr ? XXH3_BACKEND_SCALAR : backend->kind;
-}
-
-bool xxh3_avx2_active(void)
-{
-    return xxh3_backend_available(XXH3_BACKEND_AVX2);
-}

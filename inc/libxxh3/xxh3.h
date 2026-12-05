@@ -1,100 +1,401 @@
-#ifndef XXH3_C23_H
-#define XXH3_C23_H
+/*
+ * SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) 2026 FredericCJF
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at mozilla.org/MPL/2.0/.
+ */
+
+/**
+ * @file
+ * @brief One-shot XXH3-64 and XXH3-128 hashing (public interface).
+ *
+ * @details This module computes the 64-bit and 128-bit XXH3 hashes defined
+ * by the xxHash format specification, version 0.2.0 (Yann Collet and
+ * Adrien Wu; see the References section of the main page). Each width has
+ * four variants:
+ * - default: the built-in secret and a zero seed;
+ * - seeded: the built-in secret and a 64-bit seed;
+ * - secret: a caller-supplied secret of at least #XXH3_MIN_SECRET_SIZE
+ *   octets;
+ * - secret and seed: the seed for inputs of at most #XXH3_SHORT_INPUT_MAX
+ *   octets and the secret for longer inputs.
+ *
+ * Every function validates its arguments and reports the outcome through
+ * #xxh3_status_t. Output objects are written only on success. The library
+ * has no global mutable state and never allocates memory, so every function
+ * is reentrant and may be called concurrently from several threads.
+ *
+ * Lengths count octets. One octet is stored in each #xxh3_byte_t object;
+ * when CHAR_BIT exceeds 8, only the eight low-order bits of each object
+ * are used. Input data and secrets need no particular alignment, and they
+ * may overlap each other.
+ *
+ * WARNING: XXH3 is a fast non-cryptographic hash. Do not use it where an
+ * adversary chooses the input, nor as a message authentication code, nor
+ * to store passwords.
+ */
+
+#ifndef LIBXXH3_XXH3_H
+#define LIBXXH3_XXH3_H
 
 #include <stddef.h>
 
-/* C23 guarantees BITINT_MAXWIDTH >= 64, unlike optional uint64_t. */
-typedef unsigned _BitInt(64) xxh3_word64;
+/**
+ * @name Library version
+ * @brief Semantic Versioning 2.0.0 components of this header.
+ * @{
+ */
+/** Incremented for incompatible API or ABI changes. */
+#define XXH3_VERSION_MAJOR (1U)
+/** Incremented for backward-compatible additions. */
+#define XXH3_VERSION_MINOR (0U)
+/** Incremented for backward-compatible fixes. */
+#define XXH3_VERSION_PATCH (0U)
+/** Version as one number: MAJOR * 10000 + MINOR * 100 + PATCH. */
+#define XXH3_VERSION_NUMBER                                                    \
+    (((XXH3_VERSION_MAJOR * 10000U) + (XXH3_VERSION_MINOR * 100U))             \
+     + XXH3_VERSION_PATCH)
+/** @} */
 
-typedef struct {
-    xxh3_word64 low;
-    xxh3_word64 high;
-} xxh3_digest128;
+/**
+ * @name Algorithm sizes
+ * @brief Octet counts fixed by the XXH3 specification.
+ * @{
+ */
+/** Smallest accepted custom secret. */
+#define XXH3_MIN_SECRET_SIZE (136U)
+/** Size of the built-in secret and of a seed-derived secret. */
+#define XXH3_DEFAULT_SECRET_SIZE (192U)
+/** Longest input hashed without the stripe (long-input) algorithm. */
+#define XXH3_SHORT_INPUT_MAX (240U)
+/** Size of one stripe, the unit of the long-input algorithm. */
+#define XXH3_STRIPE_SIZE (64U)
+/** Number of 64-bit accumulators of the long-input algorithm. */
+#define XXH3_ACCUMULATOR_COUNT (8U)
+/** Size of the canonical representation of a 64-bit hash. */
+#define XXH3_CANONICAL64_SIZE (8U)
+/** Size of the canonical representation of a 128-bit hash. */
+#define XXH3_CANONICAL128_SIZE (16U)
+/** @} */
 
-enum {
-    XXH3_MIN_SECRET_LENGTH = 136,
-    XXH3_DEFAULT_SECRET_LENGTH = 192,
-    XXH3_SHORT_LIMIT = 240,
-    XXH3_STRIPE_LENGTH = 64
-};
+/**
+ * @brief Unsigned integer of exactly 32 bits.
+ *
+ * @details A C23 bit-precise integer: unlike the optional uint32_t, it
+ * always exists. Arithmetic wraps modulo 2 to the power 32.
+ */
+typedef unsigned _BitInt(32) xxh3_u32_t;
 
-/* Backend availability includes both build-time and runtime support.
- * The active backend applies to long inputs and secret derivation only. */
-typedef enum {
-    XXH3_BACKEND_SCALAR = 0,
-    XXH3_BACKEND_SSE2,
-    XXH3_BACKEND_AVX2,
-    XXH3_BACKEND_AVX512,
-    XXH3_BACKEND_NEON,
-    XXH3_BACKEND_SVE2,
-    XXH3_BACKEND_RVV
-} xxh3_backend;
+/**
+ * @brief Unsigned integer of exactly 64 bits.
+ *
+ * @details A C23 bit-precise integer: unlike the optional uint64_t, it
+ * always exists, and it is not subject to the integer promotions.
+ * Arithmetic wraps modulo 2 to the power 64, which the XXH3 algorithm
+ * relies on.
+ */
+typedef unsigned _BitInt(64) xxh3_u64_t;
 
-[[nodiscard]] bool xxh3_backend_available(xxh3_backend backend);
-[[nodiscard]] xxh3_backend xxh3_backend_active(void);
-[[nodiscard]] const char *xxh3_backend_name(xxh3_backend backend);
-/* Compatibility query: AVX2 is compiled and usable, not necessarily selected. */
-[[nodiscard]] bool xxh3_avx2_active(void);
+/** @brief Storage unit of one octet of input, secret or canonical form. */
+typedef unsigned char xxh3_byte_t;
 
-/* All lengths count octets, each represented by one unsigned char object.
- * If CHAR_BIT > 8, only the low eight bits of each element are used.
- * Data may be null only when length == 0. A custom secret must remain
- * readable and have length >= XXH3_MIN_SECRET_LENGTH. Data and secret
- * may overlap. All invalid arguments are outside the API contract. */
-[[nodiscard]] xxh3_word64 xxh3_hash64(const void *data, size_t length);
-[[nodiscard]] xxh3_digest128 xxh3_hash128(const void *data, size_t length);
-[[nodiscard]] xxh3_word64 xxh3_hash64_seeded(const void *data, size_t length,
-                                           xxh3_word64 seed);
-[[nodiscard]] xxh3_digest128 xxh3_hash128_seeded(const void *data, size_t length,
-                                                xxh3_word64 seed);
-[[nodiscard]] xxh3_word64 xxh3_hash64_secret(const void *data, size_t length,
-                                           const void *secret, size_t secret_length);
-[[nodiscard]] xxh3_digest128 xxh3_hash128_secret(const void *data, size_t length,
-                                                const void *secret, size_t secret_length);
-/* Combined mode: seed for <= 240 octets, custom secret for > 240. */
-[[nodiscard]] xxh3_word64 xxh3_hash64_secret_seeded(const void *data, size_t length,
-    const void *secret, size_t secret_length, xxh3_word64 seed);
-[[nodiscard]] xxh3_digest128 xxh3_hash128_secret_seeded(const void *data, size_t length,
-    const void *secret, size_t secret_length, xxh3_word64 seed);
+/** @brief Outcome of a library call. */
+typedef enum
+{
+    XXH3_STATUS_OK = 0,           /**< The call succeeded. */
+    XXH3_STATUS_NULL_POINTER,     /**< A required pointer was NULL. */
+    XXH3_STATUS_SECRET_TOO_SHORT, /**< A custom secret was too short. */
+    XXH3_STATUS_INVALID_STATE     /**< A stream was not initialized. */
+} xxh3_status_t;
 
-/* Derive the standard 192-octet secret associated with a seed. */
-void xxh3_derive_secret(unsigned char destination[static XXH3_DEFAULT_SECRET_LENGTH],
-                        xxh3_word64 seed);
-/* Canonical serialization: most significant octet first. */
-void xxh3_canonical64(unsigned char destination[static 8], xxh3_word64 digest);
-void xxh3_canonical128(unsigned char destination[static 16], xxh3_digest128 digest);
+/** @brief A 128-bit XXH3 hash, split into two 64-bit halves. */
+typedef struct
+{
+    xxh3_u64_t low;  /**< Low-order 64 bits. */
+    xxh3_u64_t high; /**< High-order 64 bits. */
+} xxh3_hash128_t;
 
-/* Stack-allocatable, bounded-memory stream. Fields are implementation state;
- * initialize before use and do not modify them directly. Copies are valid
- * provided a borrowed custom secret remains alive and unchanged. */
-typedef struct {
-    xxh3_word64 accumulators[8];
-    xxh3_word64 total_length;
-    xxh3_word64 seed;
-    const unsigned char *borrowed_secret;
-    size_t secret_length;
-    size_t stripe_index;
-    size_t short_length;
-    size_t pending_length;
-    bool long_mode;
-    bool custom_short_secret;
-    unsigned char derived_secret[XXH3_DEFAULT_SECRET_LENGTH];
-    unsigned char short_data[XXH3_SHORT_LIMIT];
-    unsigned char previous_stripe[XXH3_STRIPE_LENGTH];
-    unsigned char pending_stripe[XXH3_STRIPE_LENGTH];
-} xxh3_stream;
+/** @brief Canonical (big-endian) representation of a 64-bit hash. */
+typedef struct
+{
+    xxh3_byte_t bytes[XXH3_CANONICAL64_SIZE]; /**< Most significant first. */
+} xxh3_canonical64_t;
 
-void xxh3_stream_init(xxh3_stream *state);
-void xxh3_stream_init_seeded(xxh3_stream *state, xxh3_word64 seed);
-void xxh3_stream_init_secret(xxh3_stream *state, const void *secret, size_t secret_length);
-void xxh3_stream_init_secret_seeded(xxh3_stream *state, const void *secret,
-                                    size_t secret_length, xxh3_word64 seed);
-/* Input must not overlap the stream object. Custom secrets must also not
- * overlap that object. A zero-length update accepts a null data pointer. */
-void xxh3_stream_update(xxh3_stream *state, const void *data, size_t length);
-/* Digest is non-destructive; more updates may follow it. The same stream
- * can produce either width, independently of previous digest calls. */
-[[nodiscard]] xxh3_word64 xxh3_stream_digest64(const xxh3_stream *state);
-[[nodiscard]] xxh3_digest128 xxh3_stream_digest128(const xxh3_stream *state);
+/** @brief Canonical (big-endian) representation of a 128-bit hash. */
+typedef struct
+{
+    xxh3_byte_t bytes[XXH3_CANONICAL128_SIZE]; /**< Most significant first. */
+} xxh3_canonical128_t;
 
-#endif
+/** @brief Secret derived from a seed by xxh3_derive_secret(). */
+typedef struct
+{
+    xxh3_byte_t bytes[XXH3_DEFAULT_SECRET_SIZE]; /**< Secret octets. */
+} xxh3_secret_t;
+
+/**
+ * @brief Compute the default XXH3-64 hash of a buffer.
+ *
+ * @param[in]  p_data Input octets; may be NULL only when @p length is 0.
+ * @param[in]  length Number of input octets.
+ * @param[out] p_hash Receives the hash.
+ *
+ * @retval XXH3_STATUS_OK           The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER @p p_hash is NULL, or @p p_data is NULL
+ *                                  while @p length is not 0.
+ */
+[[nodiscard]] xxh3_status_t xxh3_hash64 (void const * p_data,
+                                         size_t       length,
+                                         xxh3_u64_t * p_hash);
+
+/**
+ * @brief Compute the seeded XXH3-64 hash of a buffer.
+ *
+ * @details A zero seed gives the same result as xxh3_hash64().
+ *
+ * @param[in]  p_data Input octets; may be NULL only when @p length is 0.
+ * @param[in]  length Number of input octets.
+ * @param[in]  seed   Seed value.
+ * @param[out] p_hash Receives the hash.
+ *
+ * @retval XXH3_STATUS_OK           The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER @p p_hash is NULL, or @p p_data is NULL
+ *                                  while @p length is not 0.
+ */
+[[nodiscard]] xxh3_status_t xxh3_hash64_seeded (void const * p_data,
+                                                size_t       length,
+                                                xxh3_u64_t   seed,
+                                                xxh3_u64_t * p_hash);
+
+/**
+ * @brief Compute the XXH3-64 hash of a buffer with a custom secret.
+ *
+ * @param[in]  p_data      Input octets; may be NULL only when @p length is
+ *                         0.
+ * @param[in]  length      Number of input octets.
+ * @param[in]  p_secret    Secret octets. They should look random, for
+ *                         example the output of xxh3_derive_secret().
+ * @param[in]  secret_size Number of secret octets, at least
+ *                         #XXH3_MIN_SECRET_SIZE.
+ * @param[out] p_hash      Receives the hash.
+ *
+ * @retval XXH3_STATUS_OK               The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER     @p p_hash or @p p_secret is NULL, or
+ *                                      @p p_data is NULL while @p length is
+ *                                      not 0.
+ * @retval XXH3_STATUS_SECRET_TOO_SHORT @p secret_size is too small.
+ */
+[[nodiscard]] xxh3_status_t xxh3_hash64_secret (void const * p_data,
+                                                size_t       length,
+                                                void const * p_secret,
+                                                size_t       secret_size,
+                                                xxh3_u64_t * p_hash);
+
+/**
+ * @brief Compute the XXH3-64 hash of a buffer with a secret and a seed.
+ *
+ * @details Inputs of at most #XXH3_SHORT_INPUT_MAX octets are hashed as by
+ * xxh3_hash64_seeded(); longer inputs as by xxh3_hash64_secret(). The secret
+ * is validated in both cases.
+ *
+ * @param[in]  p_data      Input octets; may be NULL only when @p length is
+ *                         0.
+ * @param[in]  length      Number of input octets.
+ * @param[in]  p_secret    Secret octets.
+ * @param[in]  secret_size Number of secret octets, at least
+ *                         #XXH3_MIN_SECRET_SIZE.
+ * @param[in]  seed        Seed value.
+ * @param[out] p_hash      Receives the hash.
+ *
+ * @retval XXH3_STATUS_OK               The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER     @p p_hash or @p p_secret is NULL, or
+ *                                      @p p_data is NULL while @p length is
+ *                                      not 0.
+ * @retval XXH3_STATUS_SECRET_TOO_SHORT @p secret_size is too small.
+ */
+[[nodiscard]] xxh3_status_t xxh3_hash64_secret_seeded (void const * p_data,
+                                                       size_t       length,
+                                                       void const * p_secret,
+                                                       size_t       secret_size,
+                                                       xxh3_u64_t   seed,
+                                                       xxh3_u64_t * p_hash);
+
+/**
+ * @brief Compute the default XXH3-128 hash of a buffer.
+ *
+ * @param[in]  p_data Input octets; may be NULL only when @p length is 0.
+ * @param[in]  length Number of input octets.
+ * @param[out] p_hash Receives the hash.
+ *
+ * @retval XXH3_STATUS_OK           The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER @p p_hash is NULL, or @p p_data is NULL
+ *                                  while @p length is not 0.
+ */
+[[nodiscard]] xxh3_status_t xxh3_hash128 (void const *     p_data,
+                                          size_t           length,
+                                          xxh3_hash128_t * p_hash);
+
+/**
+ * @brief Compute the seeded XXH3-128 hash of a buffer.
+ *
+ * @details A zero seed gives the same result as xxh3_hash128().
+ *
+ * @param[in]  p_data Input octets; may be NULL only when @p length is 0.
+ * @param[in]  length Number of input octets.
+ * @param[in]  seed   Seed value.
+ * @param[out] p_hash Receives the hash.
+ *
+ * @retval XXH3_STATUS_OK           The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER @p p_hash is NULL, or @p p_data is NULL
+ *                                  while @p length is not 0.
+ */
+[[nodiscard]] xxh3_status_t xxh3_hash128_seeded (void const *     p_data,
+                                                 size_t           length,
+                                                 xxh3_u64_t       seed,
+                                                 xxh3_hash128_t * p_hash);
+
+/**
+ * @brief Compute the XXH3-128 hash of a buffer with a custom secret.
+ *
+ * @param[in]  p_data      Input octets; may be NULL only when @p length is
+ *                         0.
+ * @param[in]  length      Number of input octets.
+ * @param[in]  p_secret    Secret octets.
+ * @param[in]  secret_size Number of secret octets, at least
+ *                         #XXH3_MIN_SECRET_SIZE.
+ * @param[out] p_hash      Receives the hash.
+ *
+ * @retval XXH3_STATUS_OK               The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER     @p p_hash or @p p_secret is NULL, or
+ *                                      @p p_data is NULL while @p length is
+ *                                      not 0.
+ * @retval XXH3_STATUS_SECRET_TOO_SHORT @p secret_size is too small.
+ */
+[[nodiscard]] xxh3_status_t xxh3_hash128_secret (void const *     p_data,
+                                                 size_t           length,
+                                                 void const *     p_secret,
+                                                 size_t           secret_size,
+                                                 xxh3_hash128_t * p_hash);
+
+/**
+ * @brief Compute the XXH3-128 hash of a buffer with a secret and a seed.
+ *
+ * @details Inputs of at most #XXH3_SHORT_INPUT_MAX octets are hashed as by
+ * xxh3_hash128_seeded(); longer inputs as by xxh3_hash128_secret(). The
+ * secret is validated in both cases.
+ *
+ * @param[in]  p_data      Input octets; may be NULL only when @p length is
+ *                         0.
+ * @param[in]  length      Number of input octets.
+ * @param[in]  p_secret    Secret octets.
+ * @param[in]  secret_size Number of secret octets, at least
+ *                         #XXH3_MIN_SECRET_SIZE.
+ * @param[in]  seed        Seed value.
+ * @param[out] p_hash      Receives the hash.
+ *
+ * @retval XXH3_STATUS_OK               The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER     @p p_hash or @p p_secret is NULL, or
+ *                                      @p p_data is NULL while @p length is
+ *                                      not 0.
+ * @retval XXH3_STATUS_SECRET_TOO_SHORT @p secret_size is too small.
+ */
+[[nodiscard]] xxh3_status_t xxh3_hash128_secret_seeded (
+    void const *     p_data,
+    size_t           length,
+    void const *     p_secret,
+    size_t           secret_size,
+    xxh3_u64_t       seed,
+    xxh3_hash128_t * p_hash);
+
+/**
+ * @brief Derive the secret that the seeded variants use for long inputs.
+ *
+ * @details Hashing with the derived secret through xxh3_hash64_secret()
+ * gives the same result as xxh3_hash64_seeded() for inputs longer than
+ * #XXH3_SHORT_INPUT_MAX octets, and likewise for the 128-bit functions.
+ *
+ * @param[in]  seed     Seed value.
+ * @param[out] p_secret Receives the derived secret.
+ *
+ * @retval XXH3_STATUS_OK           The secret was written to @p p_secret.
+ * @retval XXH3_STATUS_NULL_POINTER @p p_secret is NULL.
+ */
+[[nodiscard]] xxh3_status_t xxh3_derive_secret (xxh3_u64_t      seed,
+                                                xxh3_secret_t * p_secret);
+
+/**
+ * @brief Convert a 64-bit hash to its canonical big-endian form.
+ *
+ * @param[in]  hash        Hash value.
+ * @param[out] p_canonical Receives the canonical form.
+ *
+ * @retval XXH3_STATUS_OK           The canonical form was written.
+ * @retval XXH3_STATUS_NULL_POINTER @p p_canonical is NULL.
+ */
+[[nodiscard]] xxh3_status_t xxh3_canonical64_from_hash (
+    xxh3_u64_t hash, xxh3_canonical64_t * p_canonical);
+
+/**
+ * @brief Convert a canonical big-endian form back to a 64-bit hash.
+ *
+ * @param[in]  p_canonical Canonical form.
+ * @param[out] p_hash      Receives the hash value.
+ *
+ * @retval XXH3_STATUS_OK           The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER @p p_canonical or @p p_hash is NULL.
+ */
+[[nodiscard]] xxh3_status_t xxh3_canonical64_to_hash (
+    xxh3_canonical64_t const * p_canonical, xxh3_u64_t * p_hash);
+
+/**
+ * @brief Convert a 128-bit hash to its canonical big-endian form.
+ *
+ * @details The high half comes first, as in the xxHash reference library.
+ *
+ * @param[in]  hash        Hash value.
+ * @param[out] p_canonical Receives the canonical form.
+ *
+ * @retval XXH3_STATUS_OK           The canonical form was written.
+ * @retval XXH3_STATUS_NULL_POINTER @p p_canonical is NULL.
+ */
+[[nodiscard]] xxh3_status_t xxh3_canonical128_from_hash (
+    xxh3_hash128_t hash, xxh3_canonical128_t * p_canonical);
+
+/**
+ * @brief Convert a canonical big-endian form back to a 128-bit hash.
+ *
+ * @param[in]  p_canonical Canonical form.
+ * @param[out] p_hash      Receives the hash value.
+ *
+ * @retval XXH3_STATUS_OK           The hash was written to @p p_hash.
+ * @retval XXH3_STATUS_NULL_POINTER @p p_canonical or @p p_hash is NULL.
+ */
+[[nodiscard]] xxh3_status_t xxh3_canonical128_to_hash (
+    xxh3_canonical128_t const * p_canonical, xxh3_hash128_t * p_hash);
+
+/**
+ * @brief Describe a status code.
+ *
+ * @param[in] status Status code, possibly invalid.
+ *
+ * @return A static, NUL-terminated, lowercase description. Invalid codes
+ *         give "unknown status".
+ */
+[[nodiscard]] char const * xxh3_status_name (xxh3_status_t status);
+
+/**
+ * @brief Report the version of the linked library.
+ *
+ * @details Compare with #XXH3_VERSION_NUMBER to detect a header and library
+ * mismatch.
+ *
+ * @return The library version as MAJOR * 10000 + MINOR * 100 + PATCH.
+ */
+[[nodiscard]] xxh3_u32_t xxh3_version_number (void);
+
+#endif /* LIBXXH3_XXH3_H */
+
+/*** end of file ***/
+

@@ -1,3 +1,41 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# CMake package of libxxh3.
+#
+# Imported targets:
+#   libxxh3::xxh3_static  static library, if installed;
+#   libxxh3::xxh3_shared  shared library, if installed;
+#   libxxh3::xxh3         the shared library if installed, else the static
+#                         one.
+# Components "static" and "shared" may be required with COMPONENTS.
+
 @PACKAGE_INIT@
-include("${CMAKE_CURRENT_LIST_DIR}/xxh3_c23Targets.cmake")
-check_required_components(xxh3_c23)
+
+include("${CMAKE_CURRENT_LIST_DIR}/libxxh3Targets.cmake")
+
+set(libxxh3_static_FOUND FALSE)
+if(TARGET libxxh3::xxh3_static)
+    set(libxxh3_static_FOUND TRUE)
+endif()
+set(libxxh3_shared_FOUND FALSE)
+if(TARGET libxxh3::xxh3_shared)
+    set(libxxh3_shared_FOUND TRUE)
+endif()
+
+if(NOT TARGET libxxh3::xxh3)
+    add_library(libxxh3::xxh3 INTERFACE IMPORTED)
+    if(libxxh3_shared_FOUND)
+        set_target_properties(libxxh3::xxh3 PROPERTIES
+            INTERFACE_LINK_LIBRARIES libxxh3::xxh3_shared)
+    else()
+        set_target_properties(libxxh3::xxh3 PROPERTIES
+            INTERFACE_LINK_LIBRARIES libxxh3::xxh3_static)
+    endif()
+endif()
+
+check_required_components(libxxh3)

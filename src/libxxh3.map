@@ -1,0 +1,39 @@
+/*
+ * SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) 2026 FredericCJF
+ *
+ * ELF version script of the shared library: only the public interface is
+ * exported; every other symbol is local. tools/check_symbols.py compares
+ * this list with the public headers and with the built library.
+ */
+
+LIBXXH3_1.0 {
+    global:
+        xxh3_backend_active;
+        xxh3_backend_is_available;
+        xxh3_backend_name;
+        xxh3_canonical128_from_hash;
+        xxh3_canonical128_to_hash;
+        xxh3_canonical64_from_hash;
+        xxh3_canonical64_to_hash;
+        xxh3_derive_secret;
+        xxh3_hash128;
+        xxh3_hash128_secret;
+        xxh3_hash128_secret_seeded;
+        xxh3_hash128_seeded;
+        xxh3_hash64;
+        xxh3_hash64_secret;
+        xxh3_hash64_secret_seeded;
+        xxh3_hash64_seeded;
+        xxh3_status_name;
+        xxh3_stream_digest128;
+        xxh3_stream_digest64;
+        xxh3_stream_init;
+        xxh3_stream_init_secret;
+        xxh3_stream_init_secret_seeded;
+        xxh3_stream_init_seeded;
+        xxh3_stream_update;
+        xxh3_version_number;
+    local:
+        *;
+};
