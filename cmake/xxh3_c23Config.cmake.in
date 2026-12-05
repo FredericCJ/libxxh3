@@ -1,0 +1,3 @@
+@PACKAGE_INIT@
+include("${CMAKE_CURRENT_LIST_DIR}/xxh3_c23Targets.cmake")
+check_required_components(xxh3_c23)
