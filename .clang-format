@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# Layout rules of BARR-C:2018 that clang-format (21 or later) can express.
+# tools/check_style.py checks the rules it cannot, notably the alignment
+# of break with its case label: switch statements are therefore wrapped in
+# clang-format off/on comments. See doc/coding_standard.md.
+---
+BasedOnStyle: LLVM
+ColumnLimit: 80
+IndentWidth: 4
+ContinuationIndentWidth: 4
+UseTab: Never
+LineEnding: LF
+InsertNewlineAtEOF: true
+# BARR 3.3.c: the end-of-file comment is followed by a blank line.
+KeepEmptyLines:
+  AtEndOfFile: true
+  AtStartOfBlock: false
+  AtStartOfFile: false
+MaxEmptyLinesToKeep: 1
+
+# BARR 1.3.a and 1.3.d: braces on their own lines, always present.
+BreakBeforeBraces: Allman
+InsertBraces: true
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+
+# BARR 3.1.a and 3.1.b: spaces around operators and after keywords, a space
+# before the parameter list of declarations and definitions only.
+SpaceBeforeParens: Custom
+SpaceBeforeParensOptions:
+  AfterControlStatements: true
+  AfterForeachMacros: true
+  AfterFunctionDeclarationName: true
+  AfterFunctionDefinitionName: true
+  AfterIfMacros: true
+  AfterOverloadedOperator: false
+  BeforeNonEmptyParentheses: false
+SpaceAfterCStyleCast: false
+SpacesInParens: Never
+Cpp11BracedListStyle: false
+
+# BARR 3.1.c and 7.1.c: pointer operator between spaces, const after the
+# type it qualifies.
+PointerAlignment: Middle
+DerivePointerAlignment: false
+QualifierAlignment: Right
+
+# BARR 3.2: alignment of declarations, assignments and comments.
+AlignConsecutiveAssignments:
+  Enabled: true
+  AcrossComments: false
+  AcrossEmptyLines: false
+AlignConsecutiveDeclarations:
+  Enabled: true
+  AcrossComments: false
+  AcrossEmptyLines: false
+AlignConsecutiveMacros:
+  Enabled: true
+  AcrossComments: false
+  AcrossEmptyLines: false
+AlignEscapedNewlines: Right
+AlignOperands: Align
+AlignTrailingComments:
+  Kind: Always
+
+# Wrapped lists: everything on one line, or one item per line.
+AlignAfterOpenBracket: Align
+AllowAllArgumentsOnNextLine: true
+AllowAllParametersOfDeclarationOnNextLine: true
+BinPackArguments: false
+BinPackParameters: OnePerLine
+BreakBeforeBinaryOperators: NonAssignment
+BreakBeforeTernaryOperators: true
+PenaltyReturnTypeOnItsOwnLine: 1000
+
+# Switch labels are indented in the switch body. Preprocessor directives
+# start in column 1: the end-of-file comment that follows the include
+# guard of a header would otherwise defeat clang-format's guard detection.
+IndentCaseLabels: true
+IndentPPDirectives: None
+
+# Comments are wrapped by hand, as Doxygen markup is layout sensitive.
+ReflowComments: IndentOnly
+SpacesBeforeTrailingComments: 1
+
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive
+...

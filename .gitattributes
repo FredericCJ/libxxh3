@@ -5,8 +5,10 @@
 * text=auto eol=lf
 
 # Sources and build scripts.
-*.c              text eol=lf diff=cpp
-*.h              text eol=lf diff=cpp
+# C sources end with the end-of-file comment and a blank line (BARR-C:2018
+# rule 3.3.c), so git must not report that blank line as a whitespace error.
+*.c              text eol=lf diff=cpp whitespace=blank-at-eol,space-before-tab,tab-in-indent,-blank-at-eof
+*.h              text eol=lf diff=cpp whitespace=blank-at-eol,space-before-tab,tab-in-indent,-blank-at-eof
 *.in             text eol=lf
 *.cmake          text eol=lf
 CMakeLists.txt   text eol=lf

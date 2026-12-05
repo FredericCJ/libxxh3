@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# cppcheck suppressions, read by tools/run_cppcheck.py. Each entry gives
+# its reason; doc/compliance/misra_c2025.md lists them with the deviations.
+# Statement-level suppressions are written next to the code instead.
+
+# cppcheck does not read the system headers; the compiler checks their use.
+missingIncludeSystem
+# Informational summary of the enabled checkers, not a finding.
+checkersReport
+
+# MISRA C:2012 Rule 8.7 (MISRA C:2025 Rule 8.7, advisory): the public
+# interface has external linkage so that client programs can call it,
+# although the library itself does not.
+misra-c2012-8.7:*/src/xxh3.c
+misra-c2012-8.7:*/src/xxh3_stream.c
+misra-c2012-8.7:*/src/xxh3_backend.c
+
+# MISRA C:2012 Rule 17.3 (mandatory): the compilers enforce it. A C23
+# compiler rejects a call to an undeclared function, and the build adds
+# -Werror. cppcheck does not read the system headers that declare the
+# intrinsics and the C library, so it would report every such call.
+misra-c2012-17.3
+
+# MISRA C:2012 Rule 2.5 (advisory): the addon reads the #define directives
+# of code that is inactive for the analyzed target, such as the include
+# guards of another architecture's kernel header, a capability bit of
+# another architecture, or the dispatcher's SIMD switch in a scalar-only
+# build. Each such macro is used where it is active, which the runs for
+# the other targets show.
+misra-c2012-2.5:*/src/x86/*.h
+misra-c2012-2.5:*/src/arm/*.h
+misra-c2012-2.5:*/src/riscv/*.h
+misra-c2012-2.5:*/src/xxh3_cpu.c
+misra-c2012-2.5:*/src/xxh3_dispatch.c
+
+# MISRA C:2012 Rule 5.9 (advisory): its exception allows inline functions
+# with internal linkage defined in one header included by several
+# translation units, as in xxh3_core.h.
+misra-c2012-5.9:*/src/xxh3_core.h

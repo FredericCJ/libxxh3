@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# clang-tidy (21 or later) configuration. The enabled groups map to the
+# coding standards as follows (details in doc/compliance/):
+#   cert-*                       SEI CERT C rules with a checker
+#   bugprone-*, clang-analyzer-* defects, undefined behavior, CWE classes
+#   misc-no-recursion            MISRA C:2025 Rule 17.2
+#   readability-*                MISRA C:2025 essential-type and clarity
+#                                rules, BARR-C:2018 naming (section 7)
+#   concurrency-mt-unsafe        thread safety of the library
+# Every disabled check is listed with its reason. Findings are errors.
+---
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  cert-*,
+  clang-analyzer-*,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  concurrency-mt-unsafe,
+  misc-*,
+  -misc-include-cleaner,
+  portability-*,
+  -portability-simd-intrinsics,
+  readability-*,
+  -readability-function-cognitive-complexity,
+  -readability-implicit-bool-conversion,
+  -readability-magic-numbers
+# Disabled checks:
+# - bugprone-easily-swappable-parameters: the API mirrors the xxHash
+#   parameter order (data, length, secret, size, seed), fixed by the
+#   specification's reference interface.
+# - clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling:
+#   asks for the optional Annex K functions (memcpy_s), which C23 does not
+#   require; every memcpy length is checked against the destination size.
+# - misc-include-cleaner: written for C++ standard library headers.
+# - portability-simd-intrinsics: proposes C++ std::simd replacements.
+# - readability-magic-numbers: hash constants and shift distances come from
+#   the specification and are documented where used.
+# - readability-function-cognitive-complexity: the size of the longest
+#   functions is bounded by MISRA and BARR rules reviewed by hand.
+# - readability-implicit-bool-conversion: in C the logical, relational and
+#   equality operators yield int, so the check reports every Boolean
+#   expression; the essential type rules of MISRA C (10.x, 14.4), checked
+#   by the cppcheck MISRA addon, cover the intent.
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/(inc|src|test|bench|example)/.*'
+FormatStyle: file
+CheckOptions:
+  readability-identifier-length.MinimumVariableNameLength: 3
+  readability-identifier-length.MinimumParameterNameLength: 3
+  readability-identifier-length.MinimumLoopCounterNameLength: 3
+  readability-identifier-length.IgnoredParameterNames: '^argc$'
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.TypedefCase: lower_case
+  readability-identifier-naming.TypedefSuffix: _t
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  readability-identifier-naming.GlobalVariablePrefix: g_
+  readability-identifier-naming.GlobalConstantPrefix: g_
+  readability-identifier-naming.ConstexprVariablePrefix: g_
+  readability-identifier-naming.StaticVariablePrefix: g_
+  readability-identifier-naming.StaticConstantPrefix: g_
+  readability-identifier-naming.LocalPointerPrefix: p_
+  readability-identifier-naming.LocalConstantPointerPrefix: p_
+  readability-identifier-naming.PointerParameterPrefix: p_
+  readability-identifier-naming.PointerParameterIgnoredRegexp: '^(argv|pp_[a-z0-9_]+)$'
+  readability-identifier-naming.LocalPointerIgnoredRegexp: '^pp_[a-z0-9_]+$'
+  readability-identifier-naming.ConstantPointerParameterPrefix: p_
+  bugprone-assert-side-effect.CheckFunctionCalls: true
+  # Clang declares the RISC-V vector intrinsics implicitly at their first
+  # use, so their reserved names appear as declarations in rvv_xxh3.c.
+  bugprone-reserved-identifier.AllowedIdentifiers: '^__riscv_[a-z0-9_]+$'
+  cert-dcl37-c.AllowedIdentifiers: '^__riscv_[a-z0-9_]+$'
+  cert-dcl51-cpp.AllowedIdentifiers: '^__riscv_[a-z0-9_]+$'
+  readability-identifier-naming.FunctionIgnoredRegexp: '^__riscv_[a-z0-9_]+$'
+...
