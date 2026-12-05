@@ -1,0 +1,35 @@
+# libxxh3 - git attributes.
+
+# Store every text file with LF line endings and check it out with LF
+# (BARR-C:2018 rule 3.6.a).
+* text=auto eol=lf
+
+# Sources and build scripts.
+*.c              text eol=lf diff=cpp
+*.h              text eol=lf diff=cpp
+*.in             text eol=lf
+*.cmake          text eol=lf
+CMakeLists.txt   text eol=lf
+*.json           text eol=lf
+*.map            text eol=lf
+*.dot            text eol=lf
+*.py             text eol=lf diff=python
+*.sh             text eol=lf
+*.yml            text eol=lf
+*.yaml           text eol=lf
+*.md             text eol=lf diff=markdown
+
+# Binary files are never normalized or diffed as text.
+*.png            binary
+*.jpg            binary
+*.pdf            binary
+*.gz             binary
+*.xz             binary
+*.zip            binary
+
+# Changelog entries written on parallel branches are concatenated on merge.
+CHANGELOG.md     merge=union
+
+# Repository tooling that is not part of the source release archive.
+/.github         export-ignore
+/.githooks       export-ignore

@@ -1,0 +1,64 @@
+# libxxh3 - files that are generated and therefore never committed.
+
+# Out-of-source build trees (CMake presets use build/<preset>).
+/build/
+/build-*/
+/out/
+/_build/
+/cmake-build-*/
+
+# CMake user state and generated compilation databases.
+CMakeUserPresets.json
+compile_commands.json
+CMakeCache.txt
+CMakeFiles/
+
+# Generated documentation, coverage and analysis reports.
+/doc/html/
+/doc/latex/
+/coverage/
+*.gcda
+*.gcno
+*.gcov
+*.profraw
+*.profdata
+*.sarif
+
+# Release outputs produced by CPack or the release workflow.
+/dist/
+*.tar.gz
+*.tar.xz
+*.zip
+SHA256SUMS
+
+# Objects, libraries and executables.
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+
+# Tool caches.
+__pycache__/
+*.py[cod]
+.cache/
+.clangd/
+
+# Emulator, instrumentation and crash outputs.
+sde-*.txt
+pin.log
+pintool.log
+/core
+core.[0-9]*
+vgcore.*
+
+# Editors and IDEs.
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
