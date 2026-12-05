@@ -35,5 +35,7 @@ the symbols exported by the shared library together with the layout of
   - direct kernel tests against an oracle;
   - a differential test against libxxhash.
 - A usage example and a throughput benchmark.
+- Doxygen documentation and compliance records for MISRA C:2025,
+  BARR-C:2018 and SEI CERT C (2016 edition), with a deviation register.
 
 [unreleased]: https://github.com/FredericCJ/libxxh3/commits/main

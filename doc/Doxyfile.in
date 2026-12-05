@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# Doxygen configuration of libxxh3, configured by cmake/Xxh3Docs.cmake.
+# Only the settings that differ from the Doxygen defaults are listed.
+# Any warning, such as an undocumented entity, fails the docs target.
+
+#---------------------------------------------------------------------------
+# Project
+#---------------------------------------------------------------------------
+PROJECT_NAME           = libxxh3
+PROJECT_NUMBER         = @PROJECT_VERSION@
+PROJECT_BRIEF          = "XXH3 64-bit and 128-bit hashes in ISO C23, with SIMD kernels"
+OUTPUT_DIRECTORY       = @XXH3_DOCS_OUTPUT_DIR@
+STRIP_FROM_PATH        = @libxxh3_SOURCE_DIR@
+STRIP_FROM_INC_PATH    = @libxxh3_SOURCE_DIR@/inc \
+                         @libxxh3_SOURCE_DIR@/src
+OPTIMIZE_OUTPUT_FOR_C  = YES
+MARKDOWN_SUPPORT       = YES
+TOC_INCLUDE_HEADINGS   = 2
+AUTOLINK_SUPPORT       = YES
+TAB_SIZE               = 4
+
+#---------------------------------------------------------------------------
+# Extraction: everything documented, nothing hidden
+#---------------------------------------------------------------------------
+EXTRACT_ALL            = NO
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+CASE_SENSE_NAMES       = YES
+SORT_MEMBER_DOCS       = NO
+SHOW_USED_FILES        = YES
+
+#---------------------------------------------------------------------------
+# Warnings: every one is an error
+#---------------------------------------------------------------------------
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_IF_INCOMPLETE_DOC = YES
+WARN_NO_PARAMDOC       = YES
+WARN_IF_UNDOC_ENUM_VAL = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+WARN_FORMAT            = "$file:$line: $text"
+
+#---------------------------------------------------------------------------
+# Input
+#---------------------------------------------------------------------------
+INPUT                  = @libxxh3_SOURCE_DIR@/doc \
+                         @libxxh3_SOURCE_DIR@/inc \
+                         @libxxh3_SOURCE_DIR@/src \
+                         @libxxh3_SOURCE_DIR@/test \
+                         @libxxh3_SOURCE_DIR@/bench \
+                         @libxxh3_SOURCE_DIR@/example \
+                         @libxxh3_SOURCE_DIR@/CHANGELOG.md \
+                         @libxxh3_SOURCE_DIR@/CONTRIBUTING.md \
+                         @libxxh3_SOURCE_DIR@/SECURITY.md
+INPUT_ENCODING         = UTF-8
+FILE_PATTERNS          = *.c \
+                         *.h \
+                         *.md
+RECURSIVE              = YES
+EXCLUDE                = @libxxh3_SOURCE_DIR@/doc/templates
+EXAMPLE_PATH           = @libxxh3_SOURCE_DIR@/example
+USE_MDFILE_AS_MAINPAGE = @libxxh3_SOURCE_DIR@/doc/mainpage.md
+DOTFILE_DIRS           = @libxxh3_SOURCE_DIR@/doc/diagrams
+
+#---------------------------------------------------------------------------
+# Sources
+#---------------------------------------------------------------------------
+SOURCE_BROWSER         = YES
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+#---------------------------------------------------------------------------
+# HTML output
+#---------------------------------------------------------------------------
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+HTML_COLORSTYLE        = AUTO_LIGHT
+HTML_DYNAMIC_SECTIONS  = YES
+GENERATE_TREEVIEW      = YES
+SEARCHENGINE           = YES
+GENERATE_LATEX         = NO
+
+#---------------------------------------------------------------------------
+# Preprocessor: every kernel is documented, whatever the host
+#---------------------------------------------------------------------------
+ENABLE_PREPROCESSING   = YES
+SEARCH_INCLUDES        = YES
+INCLUDE_PATH           = @libxxh3_SOURCE_DIR@/inc \
+                         @libxxh3_SOURCE_DIR@/src
+PREDEFINED             = XXH3_HAVE_SSE2 \
+                         XXH3_HAVE_AVX2 \
+                         XXH3_HAVE_AVX512 \
+                         XXH3_HAVE_NEON \
+                         XXH3_HAVE_SVE2 \
+                         XXH3_HAVE_RVV \
+                         __ARM_FEATURE_SVE2=1 \
+                         __BYTE_ORDER__=1234 \
+                         __ORDER_LITTLE_ENDIAN__=1234 \
+                         CHAR_BIT=8 \
+                         BITINT_MAXWIDTH=128 \
+                         PR_RISCV_V_GET_CONTROL=69
+
+#---------------------------------------------------------------------------
+# Graphs (Graphviz)
+#---------------------------------------------------------------------------
+HAVE_DOT               = YES
+DOT_IMAGE_FORMAT       = svg
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES
+INCLUDE_GRAPH          = YES
+INCLUDED_BY_GRAPH      = YES
+DIRECTORY_GRAPH        = YES
+DOT_GRAPH_MAX_NODES    = 60
+DOT_MULTI_TARGETS      = YES

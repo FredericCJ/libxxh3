@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 FredericCJF
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Call path from the public interface to the kernels. Rendered by Doxygen
+// in the documentation of src/xxh3_dispatch.c (BARR-C:2018 rule 2.2.f).
+digraph dispatch {
+    graph [rankdir=TB, fontname="Helvetica", fontsize=10, nodesep=0.3];
+    node  [shape=box, style="rounded,filled", fontname="Helvetica",
+           fontsize=10, fillcolor="#eef3fb", color="#4a6fa5"];
+    edge  [fontname="Helvetica", fontsize=9, color="#4a6fa5"];
+
+    subgraph cluster_public {
+        label="Public interface: validation, status codes";
+        style="dashed"; color="#888888"; fontsize=10;
+        api    [label="xxh3.c\none-shot hashes, secrets,\ncanonical forms"];
+        stream [label="xxh3_stream.c\nstreaming hashes"];
+        backend [label="xxh3_backend.c\nkernel selection policy"];
+    }
+
+    core     [label="xxh3_core.c\nshort, medium and long inputs,\nfinal mixing (ISO C23)"];
+    dispatch [label="xxh3_dispatch.c\none switch, direct calls"];
+    cpu      [label="xxh3_cpu.c\nCPU and OS queries\n(deviation DEV-02)",
+              fillcolor="#fdf1e6", color="#b0662c"];
+
+    scalar [label="scalar_xxh3.c\nISO C23, always built"];
+    x86    [label="x86/\nsse2, avx2, avx512", fillcolor="#fdf1e6", color="#b0662c"];
+    arm    [label="arm/\nneon, sve2", fillcolor="#fdf1e6", color="#b0662c"];
+    riscv  [label="riscv/\nrvv", fillcolor="#fdf1e6", color="#b0662c"];
+
+    api -> core;
+    stream -> core;
+    core -> dispatch [label=" stripes, kernel"];
+    stream -> dispatch [label=" stripes, kernel"];
+    core -> backend [label=" active kernel", style=dashed];
+    stream -> backend [label=" active kernel", style=dashed];
+    backend -> cpu [label=" available?", style=dashed];
+    dispatch -> scalar;
+    dispatch -> x86;
+    dispatch -> arm;
+    dispatch -> riscv;
+}

@@ -1,0 +1,87 @@
+# Local testing
+
+Every CI job can run on a workstation, with the same tools and the same
+commands as in GitHub Actions.
+
+## With Docker (recommended)
+
+Requirements: Docker, and an x86-64 host for the x86 emulation jobs.
+
+```sh
+ci/run_local.sh style lint                # conformance and static analysis
+ci/run_local.sh gcc-release asan-clang    # some test jobs
+ci/run_local.sh aarch64-gcc riscv64-clang # emulated AArch64 and RV64
+ci/run_local.sh package-x86_64            # release archive and its checks
+ci/run_local.sh all                       # everything an x86-64 host can run
+```
+
+The first run builds the image `libxxh3-ci` from `ci/docker/Dockerfile`. The
+image is based on Ubuntu 26.04 and contains:
+- the toolchains;
+- the QEMU user-mode emulators;
+- Intel SDE;
+- Doxygen and the analyzers.
+
+To pick up new packages, rebuild it with
+`docker build -t libxxh3-ci -f ci/docker/Dockerfile ci`.
+
+The sources are mounted read-only. Build trees go to `build/` in the
+repository, or to the directory given with `-b`.
+
+A job name is either:
+- one of `style`, `lint`, `package-x86_64`, `package-aarch64` and
+  `package-riscv64` (see `ci/run_job.sh`);
+- a CMake workflow preset without its `ci-` prefix.
+
+`package-aarch64` needs an AArch64 host.
+
+## Without Docker
+
+The presets work directly with CMake 3.25 or later, Ninja and the tools that
+`ci/install_deps.sh` lists for each profile:
+
+```sh
+cmake --list-presets=all                  # every preset
+cmake --workflow --preset ci-gcc-release  # configure, build, test
+cmake --preset dev && cmake --build --preset dev && ctest --preset dev
+```
+
+Some useful presets:
+
+| Preset | Purpose |
+| --- | --- |
+| `dev` | Debug build with the benchmarks, for development |
+| `asan-gcc`, `asan-clang` | AddressSanitizer and UndefinedBehaviorSanitizer |
+| `coverage` | Coverage instrumentation; the `coverage-report` build preset writes the HTML report to `build/coverage/coverage/` |
+| `docs` | HTML documentation in `build/docs/doc/html/`, with the `docs-html` build preset |
+| `bench` | Benchmarks; the `bench-run` build preset prints the throughput table |
+| `x86-avx512-skx` | AVX-512 under Intel SDE (`sde64` on `PATH`) |
+| `aarch64-gcc`, `riscv64-clang` | Cross builds that run under QEMU. The test presets select the emulated CPU, for example `ctest --preset aarch64-gcc-sve256` |
+
+## Emulated processors
+
+| Target | Emulator | CPU models used |
+| --- | --- | --- |
+| x86-64 SSE2, AVX2 | `qemu-x86_64` | `Nehalem`, `Haswell-noTSX` |
+| x86-64 AVX-512 | Intel SDE `sde64` | `-skx` (Skylake-SP), `-spr` (Sapphire Rapids) |
+| AArch64 | `qemu-aarch64` | `max,sve=off` (NEON), `max,sve-default-vector-length=16/32/48/64/256` |
+| RISC-V 64 | `qemu-riscv64` | `max,v=false`, `max,vlen=128/256/512/1024` |
+| s390x, i686 | `qemu-s390x`, `qemu-i386` | Default |
+
+The cross toolchain files pass `QEMU_CPU` to QEMU through the environment.
+The test presets set it, together with `XXH3_TEST_REQUIRE_BACKENDS`, so that
+a test fails instead of being skipped when the expected kernel does not
+run.
+
+## Hooks
+
+Enable the repository hooks once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+- `pre-commit` checks the staged C files with clang-format and
+  `tools/check_style.py`, rejects whitespace errors, and checks the
+  changelog when it is staged.
+- `commit-msg` checks the Conventional Commits format.

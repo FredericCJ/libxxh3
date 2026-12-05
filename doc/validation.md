@@ -1,90 +1,64 @@
-# Validation report — XXH3 C23 1.2.0
+# Validation
 
-## Environment
+This page describes how libxxh3 is shown to compute the XXH3 hashes of the
+xxHash specification v0.2.0. It covers every configuration and processor that
+the project supports. Each CI run repeats the whole validation (see
+[CI/CD](ci_cd.md)).
 
-Native host: Linux x86-64, AMD EPYC 9V74 (virtualized), GCC 14.2.0,
-CMake 3.31.6, installed upstream xxHash 0.8.3. GCC's C23 mode is available
-as `-std=c23` or `-std=c2x`; CMake selected the latter. Native hardware
-supports SSE2, AVX2 and AVX-512F. Clang 17.0.0 is available as a cross-target
-compiler with intrinsic headers, but there is no target Linux sysroot or
-QEMU executable. No new external runtime dependency is included.
+## Test programs
 
-## Executed tests
+| Test | Program | What it shows |
+| --- | --- | --- |
+| `api` | `test/api_main.c` | Every status code of every function. Rejected cases: `NULL` pointers (length 0 and greater than 0), short secrets, uninitialized and corrupted streams, invalid enumeration values. A rejected call leaves its outputs unchanged. |
+| `kernel` | `test/kernel_main.c` | Each compiled kernel matches an independent scalar oracle on 12,000 random cases. The cases vary the initial accumulators, stripe indices, secret sizes (136 to 513 octets), stripe counts (0 to 129), last stripes and alignments. Guard octets around the outputs detect stray writes. |
+| `regression.auto` | `test/regression_main.c` | 364 golden vectors from xxHash 0.8.3 (64-bit and 128-bit, default, seeded and custom-secret variants). Each is checked one-shot, from an exact-size heap copy, and streamed in chunks of 1, 3, 63, 64, 65, 239, 240, 241, 1024 and 4096 octets, and as a first piece of 1, 17 or 64 octets followed by 4096-octet chunks, with intermediate digests and stream copies. Canonical forms and secret derivation are checked too. |
+| `regression.shared` | same | The same vectors through the shared library. |
+| `regression.<kernel>` | same | The same vectors with the kernel pinned (`scalar`, `sse2`, `avx2`, `avx512`, `neon`, `sve2`, `rvv`). A kernel that does not run is skipped, unless `XXH3_TEST_REQUIRE_BACKENDS` requires it. |
+| `reference.*` | `test/reference_main.c` | Differential test against the installed libxxhash, per kernel. It covers every length up to 4096 octets, random lengths up to 1 MiB, every streaming mode with random chunks, and 1,024 derived secrets. |
+| `vector_drift` | `test/tools/gen_vectors_main.c` | Regenerates `test/golden_vectors.c` with libxxhash and compares it with the committed file. |
+| `example` | `example/example_main.c` | The documented usage, with known results. |
 
-| Configuration | CTest result |
+`test/golden_vectors.c` is committed as a frozen oracle: it does not change
+when libxxh3 changes. Its generator is committed too, and the `vector_drift`
+test shows that the oracle still matches the reference implementation.
+
+## Configurations
+
+| Aspect | Configurations tested |
 | --- | --- |
-| Release `-O3 -Werror`, upstream differential enabled | 15/15 passed |
-| Release, forced 32-bit limb multiplication, upstream differential enabled | 15/15 passed |
-| ISO C23 scalar-only `-O3 -pedantic-errors -Werror`, upstream differential enabled | 2/2 passed |
-| Debug `-O0 -Werror` | 9/9 passed |
-| Debug `-O1`, ASan/UBSan, `-Werror` | 9/9 passed |
-| Manual `cc -std=c23 -pedantic-errors -O3` scalar example | Passed |
-| Static install and independent `find_package` consumer | Built and executed |
-| Shared install and independent `find_package` consumer | Built and executed |
+| Compilers | GCC 15, Clang 21 (and GCC 16 for RV64) |
+| Language | ISO C23, with `-pedantic-errors` when SIMD is disabled |
+| 128-bit product | `unsigned _BitInt(128)`, and 32-bit limbs (`limb`, `i686-limb`) |
+| Byte order | Little-endian, and big-endian s390x |
+| Word size | 64-bit, and 32-bit i686 |
+| Libraries | Static and shared, and both installed packages through CMake and pkg-config |
+| Memory errors | AddressSanitizer with leak detection, UndefinedBehaviorSanitizer, Valgrind memcheck |
+| Coverage | At least 95 % of the lines of the portable code |
 
-Each release differential-enabled build exercises automatic selection,
-scalar-only dispatch, simulated fallback with every compiled SIMD object
-linked, and each forced runtime-checked SSE2/AVX2/AVX-512 backend. Every
-standalone regression checks 364 reference vectors and 216,090 paired digest
-comparisons (both output widths). Each direct SIMD kernel test checks 12,000
-randomized starting accumulator states, nonzero stripe indices, secret lengths
-136–513, 0–129 regular stripes, optional final stripes, unaligned pointers and
-seed derivation with output guard bytes. Each upstream differential run checks
-19,884 one-shot pairs, 42,241 streaming checkpoints and 1,024 seed-derived
-secrets. No mismatch was observed. Sanitizer leak detection was disabled in
-the test environment; AddressSanitizer and UndefinedBehaviorSanitizer ran.
+## Kernels and processors
 
-Disassembly of GCC's optimized baseline core, dispatcher, and SSE2 object
-contained no AVX-family mnemonics or YMM/ZMM register operands. Both higher-ISA
-objects are built separately with `-fno-lto`. This is a native disassembly
-check, not a proof for every toolchain/flag combination.
+| Kernel | Hardware in CI | Emulation in CI |
+| --- | --- | --- |
+| scalar | All jobs | All emulated jobs |
+| SSE2 | x86-64 runners | QEMU `Nehalem` (no AVX) |
+| AVX2 | x86-64 runners | QEMU `Haswell-noTSX` (no AVX-512) |
+| AVX-512 | x86-64 runners that have it | Intel SDE `-skx` and `-spr` |
+| NEON | arm64 runners | QEMU `max,sve=off` |
+| SVE2 | arm64 runners that have it | QEMU with vector lengths of 128, 256, 384, 512 and 2048 bits |
+| RVV | None | QEMU with VLEN 128, 256, 512 and 1024, and without the V extension |
 
-## Cross-target kernel compilation (not execution)
+Each emulated job requires its kernel to run, so a failure to select it fails
+the job. The automatic selection is tested too: `regression.auto` requires the
+library to select the most preferred kernel that the processor supports. For
+example, it must select AVX2 on an emulated processor without AVX-512, and the
+scalar kernel on RV64 without the V extension.
 
-The actual NEON, SVE2, RVV source files compiled successfully to target ELF
-relocatable objects under Clang 17 with `-std=c2x -ffreestanding -O3 -Wall
--Wextra -Wpedantic -Wconversion -Wshadow -Werror`. These files do not require
-`constexpr`, which Clang 17 lacks. A temporary declaration-only `string.h`
-for `memcpy` was used for the NEON kernel because there is no target libc
-sysroot. SVE2 and RVV use no libc functions. The temporary header was not
-included in the delivered library. Compiler targets and flags:
+## Limits
 
-| Backend | Clang target | `-march` | Result |
-| --- | --- | --- | --- |
-| NEON | aarch64-none-elf | armv8-a+simd | Compiled; not run |
-| SVE2 | aarch64-none-elf | armv8-a+sve2 | Compiled; not run |
-| RVV | riscv64-none-elf | rv64gcv | Compiled; not run |
-
-Disassembly inspection found SVE2 `umullb`, `tbl`, predicated byte loads and
-stores; RVV `vsetvli`, byte vector loads/stores, vector integer arithmetic
-and gathers. These checks confirm the intrinsic source is accepted and
-vector instructions are emitted. They do not validate target runtime
-feature detection, ELF linking/loading, or numerical correctness on a target
-CPU. Complete Linux CMake builds and tests on AArch64 and RV64 remain required.
-In particular, validate SVE2 and RVV with several vector lengths and fallback
-on CPUs without SVE2 or V respectively.
-
-## Throughput
-
-`benchmark_results.csv` contains the exact native benchmark results in GB/s
-(10^9 input bytes per process CPU second), median of three trials. The 1 MiB
-results: scalar 2.385, SSE2 18.236, AVX2 53.709, AVX-512 56.656 for one-shot
-hashing; scalar 2.385, SSE2 19.218, AVX2 41.996, AVX-512 47.393 for streaming.
-These are not comparisons with upstream's optimized SIMD code, and the scalar
-baseline emphasizes portable octet reconstruction. The widest ISA was not
-fastest at every length. No Arm or RVV performance claim is made.
-
-## Remaining limitations
-
-- Real CPU feature-negative x86 runs were unavailable; fallback was simulated
-  with a test-only selection filter. It did not bypass capability checks.
-- ARM/RISC-V kernels were compile-checked only. Their Linux dispatch and full
-  target integration, including RISC-V ELF architecture attributes, are untested.
-- No new ILP32, LLP64, big-endian, or non-eight-bit-byte execution validation.
-- Complete Clang C23 library build is unverified; compiler support for
-  `_BitInt`, `constexpr`, etc. is explicitly probed at configure time.
-- The public type uses C23 `_BitInt`; compiler/ABI compatibility of installed
-  binaries across different toolchains is not guaranteed.
-- The automatic policy selects the preferred ISA, not a measured optimum on
-  every microarchitecture. Individual backends can be disabled by CMake.
-- API preconditions and the noncryptographic nature of XXH3 remain unchanged.
+- No RISC-V hardware is used: the RVV kernel is validated under QEMU only.
+- GitHub's x86-64 runners vary in model. The AVX-512 kernel always runs under
+  Intel SDE, and on real hardware only when the runner supports it.
+- Only Linux is tested. The AArch64 and RISC-V kernels are built only for
+  Linux, because their CPU queries use its interfaces (`getauxval`, `prctl`).
+- Performance is measured but not validated: the benchmark job is
+  informational.

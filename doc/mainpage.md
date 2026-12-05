@@ -1,0 +1,51 @@
+# libxxh3
+
+libxxh3 computes the XXH3 64-bit and 128-bit hashes defined by the
+[xxHash specification](https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md),
+version 0.2.0. Its results are identical to those of the reference
+implementation, xxHash 0.8.3.
+
+- The algorithm is written in strictly conforming ISO C23 and runs on any
+  conforming implementation, whatever its byte order or `CHAR_BIT`.
+- SIMD kernels for x86-64 (SSE2, AVX2, AVX-512), AArch64 (NEON, SVE2) and
+  RISC-V 64 (RVV) process long inputs. The fastest kernel that the processor
+  and the operating system support is chosen at run time.
+- The library allocates no memory and keeps no mutable global state. Every
+  function reports errors through a status code.
+- The code follows MISRA C:2025, BARR-C:2018 and SEI CERT C. The deviations are
+  recorded.
+
+## Interface
+
+| Header | Content |
+| --- | --- |
+| @ref xxh3.h | One-shot hashes, seeds and secrets, canonical forms, status codes, version |
+| @ref xxh3_stream.h | Streaming hashes over data that arrives in pieces |
+| @ref xxh3_backend.h | The kernel that runs, and the kernels compiled in |
+
+Include the headers as `#include <libxxh3/xxh3.h>`. With CMake, link the
+target `libxxh3::xxh3` (or `libxxh3::xxh3_static`, `libxxh3::xxh3_shared`)
+after `find_package(libxxh3 1 REQUIRED)`. With pkg-config, use the module
+`libxxh3`.
+
+## Example
+
+The program below hashes a message in one call and in pieces. It then prints
+both canonical forms and checks them against known values.
+
+@include example_main.c
+
+## Documentation
+
+- [Architecture](architecture.md): modules, call path and kernel selection.
+- [Coding standard](coding_standard.md): rules, tools and checks.
+- [MISRA C:2025 enforcement plan](compliance/misra_c2025.md),
+  [BARR-C:2018 matrix](compliance/barr_c2018.md),
+  [SEI CERT C matrix](compliance/cert_c2016.md) and
+  [deviation register](compliance/deviations.md).
+- [Validation](validation.md): what is tested, and on which processors.
+- [CI/CD](ci_cd.md), [branching and releases](branching_and_release.md) and
+  [local testing](local_testing.md).
+- [Abbreviations](abbreviations.md).
+- [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and
+  [security policy](../SECURITY.md).
