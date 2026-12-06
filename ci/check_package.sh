@@ -39,6 +39,14 @@ if [ -z "${library}" ] || [ -z "${config}" ]; then
     exit 1
 fi
 libdir="$(dirname "${library}")"
+
+# Print a build log, then stop: called when a configure or build step fails.
+fail_with_log()
+{
+    cat "$1"
+    exit 1
+}
+
 python3 "${root}/tools/check_symbols.py" "${libdir}"/libxxh3.so.*.*.* \
     "${library}"
 
@@ -51,9 +59,9 @@ for link in default static shared; do
     if [ -n "${toolchain}" ]; then
         set -- "$@" -DCMAKE_TOOLCHAIN_FILE="${toolchain}"
     fi
-    cmake "$@" >"${build}.log" 2>&1 || { cat "${build}.log"; exit 1; }
+    cmake "$@" >"${build}.log" 2>&1 || fail_with_log "${build}.log"
     cmake --build "${build}" >>"${build}.log" 2>&1 \
-        || { cat "${build}.log"; exit 1; }
+        || fail_with_log "${build}.log"
     ctest --test-dir "${build}" --output-on-failure
     echo "check_package: CMake package, ${link} library: ok"
 done

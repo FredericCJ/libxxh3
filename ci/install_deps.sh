@@ -126,11 +126,11 @@ for tool in clang clang-format clang-tidy run-clang-tidy ld.lld llvm-nm llvm-obj
 done
 
 # Expose GCC 15 under its plain name when only the versioned driver exists.
-if [ -x /usr/bin/gcc-15 ] && [ ! -e /usr/bin/gcc ] && \
-    [ ! -e /usr/local/bin/gcc ]; then
+if [ -x /usr/bin/gcc-15 ] && [ ! -e /usr/bin/gcc ] \
+    && [ ! -e /usr/local/bin/gcc ]; then
     ${sudo_cmd} ln -s /usr/bin/gcc-15 /usr/local/bin/gcc
 fi
-if [ -x /usr/bin/gcc-15 ] && [ ! -e /usr/bin/cc ] && \
-    [ ! -e /usr/local/bin/cc ]; then
+if [ -x /usr/bin/gcc-15 ] && [ ! -e /usr/bin/cc ] \
+    && [ ! -e /usr/local/bin/cc ]; then
     ${sudo_cmd} ln -s /usr/bin/gcc-15 /usr/local/bin/cc
 fi

@@ -17,3 +17,16 @@ indent_size = 2
 [*.md]
 trim_trailing_whitespace = false
 max_line_length = off
+
+# Shell scripts are POSIX sh; shfmt reads these keys (ci/run_job.sh tooling).
+[*.sh]
+shell_variant = posix
+function_next_line = true
+binary_next_line = true
+switch_case_indent = true
+
+[.githooks/*]
+shell_variant = posix
+function_next_line = true
+binary_next_line = true
+switch_case_indent = true
