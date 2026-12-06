@@ -31,10 +31,15 @@ int main (void)
 
     compliant_state_t state       = { 0U, 0U };
     int               exit_status = 1;
+    xxh3_status_t     status      = compliant_init(&state);
 
-    if ((XXH3_STATUS_OK == compliant_init(&state))
-        && (XXH3_STATUS_OK
-            == compliant_add(&state, g_octets, sizeof(g_octets))))
+    /* compliant_add() changes the state: not in an && operand (Rule 13.5). */
+    if (XXH3_STATUS_OK == status)
+    {
+        status = compliant_add(&state, g_octets, sizeof(g_octets));
+    }
+
+    if (XXH3_STATUS_OK == status)
     {
         exit_status = 0;
     }
