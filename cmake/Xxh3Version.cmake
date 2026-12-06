@@ -10,7 +10,7 @@
 # the documentation and the release checks all derive their version fields
 # from it. tools/release.py rewrites the next line; tools/version_source.py
 # reads it.
-set(XXH3_VERSION "1.0.0")
+set(XXH3_VERSION "1.1.0-rc.1")
 
 # SemVer 2.0.0 without leading zeros. The only pre-release is rc.N, N >= 1.
 # MINOR and PATCH stay below 100 and MAJOR below 1000, so that
