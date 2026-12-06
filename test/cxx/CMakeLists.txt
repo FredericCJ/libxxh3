@@ -12,6 +12,7 @@
 #   warning as ISO C23 and as each C++ standard of XXH3_CXX_STANDARDS.
 # Tests and labels:
 #   cxx.header.rejects_cxx14  a C++14 consumer gets a clear error   [cxx]
+#   cxx.api                   golden vectors and contract, from C++ [cxx]
 #   cxx.abi                   C and C++ views: layouts and calls    [cxx]
 
 set(xxh3_cxx_headers xxh3 xxh3_stream xxh3_backend xxh3_version)
@@ -100,6 +101,18 @@ set_tests_properties(
         LABELS cxx
         PASS_REGULAR_EXPRESSION "libxxh3 needs C\\+\\+17 or later"
 )
+
+# A C++17 program linked with the library that consumers get (the shared
+# one when it is built), and with the C test support module.
+add_executable(xxh3_cxx_api_test api_main.cpp)
+target_link_libraries(xxh3_cxx_api_test PRIVATE xxh3_test_support libxxh3::xxh3)
+set_target_properties(
+    xxh3_cxx_api_test
+    PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+)
+xxh3_target_warnings(xxh3_cxx_api_test)
+add_test(NAME cxx.api COMMAND xxh3_cxx_api_test)
+set_tests_properties(cxx.api PROPERTIES LABELS cxx)
 
 # The C and C++ views of the public types: layouts compared, and calls in
 # both directions between a C23 object (test/abi_c.c) and a C++17 one.

@@ -30,6 +30,12 @@
 
 #include "libxxh3/xxh3.h"
 
+/* The C++ consumer tests use this C module too. */
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /** Hash variant of a vector. */
 typedef enum
 {
@@ -66,6 +72,10 @@ size_t golden_vector_count (void);
  * @return The vector, or NULL when @p index is out of range.
  */
 golden_vector_t const * golden_vector_get (size_t index);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* GOLDEN_VECTORS_H */
 
