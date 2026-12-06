@@ -15,6 +15,8 @@
 #   regression.<backend>  golden vectors, forced backend          [vectors]
 #   reference.<variant>   comparison with libxxhash               [reference]
 #   vector_drift          regenerated vectors equal the committed [reference]
+#   cxx.*                 the headers as C++ consumers see them   [cxx]
+#                         (see cxx/CMakeLists.txt)
 # Forced-backend tests exit with 77 (skipped) when the processor lacks
 # the backend, unless XXH3_TEST_REQUIRE_BACKENDS lists it.
 
@@ -69,6 +71,10 @@ foreach(xxh3_backend IN LISTS xxh3_test_backends)
         ${xxh3_lower}
     )
 endforeach()
+
+if(xxh3_cxx_consumers)
+    add_subdirectory(cxx)
+endif()
 
 if(XXH3_REFERENCE_TESTS)
     find_path(XXH3_XXHASH_INCLUDE_DIR xxhash.h REQUIRED)

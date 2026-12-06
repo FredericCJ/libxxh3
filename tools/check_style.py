@@ -651,7 +651,10 @@ class Checker:
                 delimiter, target = include.group(1, 2)
                 if target.startswith("/") or re.match(r"[A-Za-z]:", target):
                     self.report(path, line, "4.3.d", target)
-                if not target.endswith(".h"):
+                # Headers end in .h, except the C++ standard headers, such
+                # as <cstdint>, which the C++ view of a header may include.
+                standard_cxx = delimiter == "<" and "." not in target
+                if not target.endswith(".h") and not standard_cxx:
                     self.report(path, line, "4.3.f", target)
                 if (
                     path.parts[0] == "inc"

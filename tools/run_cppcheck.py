@@ -196,6 +196,8 @@ def cppcheck_command(
         f"--project={database}",
         f"--include={work / 'predefined.h'}",
         "--std=c23",
+        # The C++ consumer programs, at the oldest standard they support.
+        "--std=c++17",
         "--enable=warning,style,performance,portability",
         "--inconclusive",
         "--check-level=exhaustive",

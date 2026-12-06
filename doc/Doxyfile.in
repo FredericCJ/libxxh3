@@ -32,6 +32,7 @@ TAB_SIZE               = 4
 #---------------------------------------------------------------------------
 EXTRACT_ALL            = NO
 EXTRACT_STATIC         = YES
+EXTRACT_ANON_NSPACES   = YES
 EXTRACT_LOCAL_CLASSES  = YES
 CASE_SENSE_NAMES       = YES
 SORT_MEMBER_DOCS       = NO
@@ -65,6 +66,7 @@ INPUT                  = @libxxh3_SOURCE_DIR@/doc \
                          @libxxh3_SOURCE_DIR@/SECURITY.md
 INPUT_ENCODING         = UTF-8
 FILE_PATTERNS          = *.c \
+                         *.cpp \
                          *.h \
                          *.md
 RECURSIVE              = YES

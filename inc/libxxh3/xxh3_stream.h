@@ -37,6 +37,11 @@
 
 #include "xxh3.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /**
  * @brief State of a streaming hash computation.
  *
@@ -166,6 +171,10 @@ typedef struct
  */
 [[nodiscard]] xxh3_status_t xxh3_stream_digest128 (
     xxh3_stream_t const * p_stream, xxh3_hash128_t * p_hash);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* LIBXXH3_XXH3_STREAM_H */
 

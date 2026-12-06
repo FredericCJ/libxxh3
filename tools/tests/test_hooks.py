@@ -24,7 +24,15 @@ from tests.support import (
     Repo,
     changelog,
     install_hooks,
+    write_program,
 )
+
+# A clang-format that reports how it was called and rejects the files.
+FAKE_CLANG_FORMAT = """\
+import sys
+
+sys.exit("clang-format " + " ".join(sys.argv[1:]))
+"""
 
 
 def commit(
@@ -142,3 +150,18 @@ def test_pre_commit_checks_staged_c_files(
         "pre-commit: clang-format not found, format not checked",
         "src/bad.h:1: BARR 2.2.h: file without a Doxygen @file comment",
     ]
+
+
+def test_pre_commit_formats_staged_cxx_files(
+    hooked: Repo, tmp_path: pathlib.Path
+) -> None:
+    """C++ files get clang-format only: the BARR-C checker is for C."""
+    env = minimal_path(tmp_path / "minimal")
+    write_program(tmp_path / "minimal" / "clang-format", FAKE_CLANG_FORMAT)
+    hooked.write("test/cxx/api_main.cpp", "int main () {}\n")
+    hooked.git("add", "test/cxx/api_main.cpp")
+    result = commit(hooked, "-m", "test: add a C++ test", env=env)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == (
+        "clang-format --dry-run -Werror test/cxx/api_main.cpp\n"
+    )

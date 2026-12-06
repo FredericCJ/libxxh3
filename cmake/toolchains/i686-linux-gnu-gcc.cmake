@@ -6,13 +6,15 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Cross compilation for 32-bit x86 Linux with GCC 15 (Ubuntu packages
-# gcc-15-i686-linux-gnu, libc6-dev-i386-cross and qemu-user). Only the
+# gcc-15-i686-linux-gnu, g++-15-i686-linux-gnu, libc6-dev-i386-cross and
+# qemu-user). Only the
 # scalar kernel exists for this target: it proves the 32-bit code paths,
 # and with XXH3_FORCE_LIMB_MULTIPLICATION the 32-bit limb products.
 
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR i686)
 set(CMAKE_C_COMPILER i686-linux-gnu-gcc-15)
+set(CMAKE_CXX_COMPILER i686-linux-gnu-g++-15)
 
 # Libraries and headers come from the multiarch cross sysroot only.
 set(CMAKE_FIND_ROOT_PATH /usr/i686-linux-gnu)

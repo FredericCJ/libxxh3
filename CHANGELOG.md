@@ -17,6 +17,12 @@ shared library together with the layout of `xxh3_stream_t`.
   such as `1.1.0` or, for a release candidate, `1.1.0-rc.1`. The
   `XXH3_VERSION_STRING` macro gives the version of the headers. The
   function has the new symbol version `LIBXXH3_1.1`.
+- C++17 and later programs can use the library through the same headers.
+  Their declarations have C linkage, and C++ sees `xxh3_u64_t` and
+  `xxh3_u32_t` as `std::uint64_t` and `std::uint32_t`, with the same ABI
+  as the C types. The CMake package requires C++17 of C++ consumers, and a
+  project that enables C++ alone can link it. A header read by a compiler
+  older than C++17 stops with an error.
 
 ### Changed
 

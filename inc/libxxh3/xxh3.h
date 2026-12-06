@@ -32,6 +32,11 @@
  * are used. Input data and secrets need no particular alignment, and they
  * may overlap each other.
  *
+ * The headers also compile as C++17 or later, for C++ consumers: the
+ * declarations get C language linkage, and the two bit-precise integer
+ * types, which C++ lacks, become std::uint32_t and std::uint64_t. The
+ * C view is unchanged.
+ *
  * WARNING: XXH3 is a fast non-cryptographic hash. Do not use it where an
  * adversary chooses the input, nor as a message authentication code, nor
  * to store passwords.
@@ -40,10 +45,22 @@
 #ifndef LIBXXH3_XXH3_H
 #define LIBXXH3_XXH3_H
 
+#ifdef __cplusplus
+#if __cplusplus < 201703L
+#error "libxxh3 needs C++17 or later"
+#endif
+#include <cstdint>
+#endif
+
 #include <stddef.h>
 
 /* Generated in the build tree, so found through the include path. */
 #include "libxxh3/xxh3_version.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
 
 /**
  * @name Algorithm sizes
@@ -66,11 +83,22 @@
 #define XXH3_CANONICAL128_SIZE (16U)
 /** @} */
 
+#ifdef __cplusplus
+/*
+ * C++ has no bit-precise integers. On every target that libxxh3 supports,
+ * the processor ABI gives std::uint32_t and std::uint64_t the size,
+ * alignment and argument passing of the C types below; the ABI test
+ * (test/cxx/abi_main.cpp) checks it on each target of the CI.
+ */
+typedef std::uint32_t xxh3_u32_t;
+typedef std::uint64_t xxh3_u64_t;
+#else
 /**
  * @brief Unsigned integer of exactly 32 bits.
  *
  * @details A C23 bit-precise integer: unlike the optional uint32_t, it
- * always exists. Arithmetic wraps modulo 2 to the power 32.
+ * always exists. Arithmetic wraps modulo 2 to the power 32. C++
+ * consumers see std::uint32_t.
  */
 typedef unsigned _BitInt(32) xxh3_u32_t;
 
@@ -80,9 +108,10 @@ typedef unsigned _BitInt(32) xxh3_u32_t;
  * @details A C23 bit-precise integer: unlike the optional uint64_t, it
  * always exists, and it is not subject to the integer promotions.
  * Arithmetic wraps modulo 2 to the power 64, which the XXH3 algorithm
- * relies on.
+ * relies on. C++ consumers see std::uint64_t.
  */
 typedef unsigned _BitInt(64) xxh3_u64_t;
+#endif
 
 /** @brief Storage unit of one octet of input, secret or canonical form. */
 typedef unsigned char xxh3_byte_t;
@@ -394,6 +423,10 @@ typedef struct
  * @since 1.1.0
  */
 [[nodiscard]] char const * xxh3_version_string (void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* LIBXXH3_XXH3_H */
 

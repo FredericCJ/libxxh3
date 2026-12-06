@@ -34,7 +34,7 @@ style()
 {
     # The gate fixtures (test/gates) are noncompliant on purpose: the gate
     # tests of the lint job check them.
-    git ls-files --cached --others --exclude-standard -- "*.c" "*.h" \
+    git ls-files --cached --others --exclude-standard -- "*.c" "*.h" "*.cpp" \
         ':(exclude)test/gates/*' \
         | xargs clang-format --dry-run -Werror
     # A header template (*.h.in) is not C until CMake configures it:

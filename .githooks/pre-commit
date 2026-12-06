@@ -7,8 +7,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
 # Quick checks of the files about to be committed: whitespace errors,
-# clang-format and the BARR-C:2018 checker on staged C files, and the
-# changelog structure. The working-tree copies of the staged files are
+# clang-format on staged C and C++ files, the BARR-C:2018 checker on staged
+# C files, and the changelog structure. The working-tree copies of the staged files are
 # checked. The CI conformance job runs the same checks on every file.
 set -eu
 
@@ -24,10 +24,11 @@ git diff --cached --check || status=1
 files="$(git diff --cached --name-only --diff-filter=ACMR -- '*.c' '*.h' \
     ':(exclude)test/gates/*')"
 templates="$(git diff --cached --name-only --diff-filter=ACMR -- '*.h.in')"
-if [ -n "${files}" ]; then
+cxx_files="$(git diff --cached --name-only --diff-filter=ACMR -- '*.cpp')"
+if [ -n "${files}${cxx_files}" ]; then
     if command -v clang-format >/dev/null 2>&1; then
         # shellcheck disable=SC2086 # one argument per file is intended
-        clang-format --dry-run -Werror ${files} || status=1
+        clang-format --dry-run -Werror ${files} ${cxx_files} || status=1
     else
         echo "pre-commit: clang-format not found, format not checked" >&2
     fi

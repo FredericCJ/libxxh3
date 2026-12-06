@@ -14,21 +14,24 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-                "XXH3_WARNINGS_AS_ERRORS": "ON"
+                "XXH3_WARNINGS_AS_ERRORS": "ON",
+                "XXH3_CXX_STANDARDS": "17;20;23;26"
             }
         },
         {
             "name": "compiler-gcc",
             "hidden": true,
             "cacheVariables": {
-                "CMAKE_C_COMPILER": "gcc"
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
             }
         },
         {
             "name": "compiler-clang",
             "hidden": true,
             "cacheVariables": {
-                "CMAKE_C_COMPILER": "clang"
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++"
             }
         },
         {

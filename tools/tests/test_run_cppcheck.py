@@ -184,6 +184,7 @@ def test_library_and_programs(
         f"--project={work / 'library.json'}",
         f"--include={work / 'predefined.h'}",
         "--std=c23",
+        "--std=c++17",
         "--enable=warning,style,performance,portability",
         "--inconclusive",
         "--check-level=exhaustive",

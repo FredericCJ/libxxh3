@@ -6,8 +6,10 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Cross compilation for 64-bit RISC-V Linux with Clang 21, using the GNU
-# cross binutils, C library and run-time objects (Ubuntu packages clang-21,
-# gcc-15-riscv64-linux-gnu, libc6-dev-riscv64-cross and qemu-user).
+# cross binutils, C and C++ libraries and run-time objects (Ubuntu packages
+# clang-21, gcc-16-riscv64-linux-gnu, g++-16-riscv64-linux-gnu,
+# libc6-dev-riscv64-cross and qemu-user). Clang uses the newest GCC
+# installation of the target, which the riscv64 profile makes GCC 16.
 #
 # The emulated processor is chosen at test time by the QEMU_CPU
 # environment variable, for example:
@@ -18,6 +20,8 @@ set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR riscv64)
 set(CMAKE_C_COMPILER clang)
 set(CMAKE_C_COMPILER_TARGET riscv64-linux-gnu)
+set(CMAKE_CXX_COMPILER clang++)
+set(CMAKE_CXX_COMPILER_TARGET riscv64-linux-gnu)
 
 # Libraries and headers come from the multiarch cross sysroot only.
 set(CMAKE_FIND_ROOT_PATH /usr/riscv64-linux-gnu)

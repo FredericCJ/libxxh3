@@ -6,7 +6,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Cross compilation for 64-bit Arm Linux with GCC 15 (Ubuntu packages
-# gcc-15-aarch64-linux-gnu, libc6-dev-arm64-cross and qemu-user).
+# gcc-15-aarch64-linux-gnu, g++-15-aarch64-linux-gnu, libc6-dev-arm64-cross
+# and qemu-user).
 #
 # The emulated processor is chosen at test time by the QEMU_CPU
 # environment variable, for example:
@@ -16,6 +17,7 @@
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
 set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc-15)
+set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++-15)
 
 # Libraries and headers come from the multiarch cross sysroot only.
 set(CMAKE_FIND_ROOT_PATH /usr/aarch64-linux-gnu)

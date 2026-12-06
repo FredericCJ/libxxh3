@@ -324,6 +324,19 @@ SNIPPETS = [
         "4.3.f: source file included: other.c",
         "other.c",
     ),
+    (
+        "#include <other.c>\n",
+        "top",
+        "4.3.f: source file included: other.c",
+        "other.c",
+    ),
+    # Only a standard C++ header, in angle brackets, has no extension.
+    (
+        '#include "cstdint"\n',
+        "top",
+        "4.3.f: source file included: cstdint",
+        "cstdint",
+    ),
 ]
 
 
@@ -394,6 +407,8 @@ def test_rule_finding(
         ("    // A line comment.\n", "body"),
         ("#define SAMPLE_VALUE (2U)\n", "top"),
         ("#include <stdio.h>\n", "top"),
+        # The C++ view of a public header includes a C++ standard header.
+        ("#ifdef __cplusplus\n#include <cstdint>\n#endif\n", "top"),
     ],
 )
 def test_compliant_snippet(

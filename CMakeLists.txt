@@ -29,6 +29,16 @@ option(XXH3_BUILD_STATIC "Build the static library" ON)
 option(XXH3_BUILD_SHARED "Build the shared library" ON)
 option(XXH3_BUILD_TESTS "Build and register the tests" ${PROJECT_IS_TOP_LEVEL})
 option(XXH3_BUILD_EXAMPLES "Build the usage example" ${PROJECT_IS_TOP_LEVEL})
+option(
+    XXH3_BUILD_CXX
+    "Build the C++ consumer tests and example (needs a C++17 compiler)"
+    ${PROJECT_IS_TOP_LEVEL}
+)
+set(XXH3_CXX_STANDARDS
+    ""
+    CACHE STRING
+    "C++ standards of the header tests (default: those of 17, 20, 23 and 26 that the compiler supports)"
+)
 option(XXH3_BUILD_BENCHMARKS "Build the throughput benchmarks" OFF)
 option(XXH3_BUILD_DOCS "Add the docs target (needs Doxygen)" OFF)
 option(XXH3_REFERENCE_TESTS "Compare results with libxxhash" OFF)
@@ -50,6 +60,15 @@ set(XXH3_GATES
 
 if(NOT XXH3_BUILD_STATIC AND NOT XXH3_BUILD_SHARED)
     message(FATAL_ERROR "Enable XXH3_BUILD_STATIC, XXH3_BUILD_SHARED or both")
+endif()
+
+# The library is C only. C++ compiles the consumer tests and example, which
+# check that the public headers serve C++ consumers too.
+set(xxh3_cxx_consumers OFF)
+if(XXH3_BUILD_CXX AND (XXH3_BUILD_TESTS OR XXH3_BUILD_EXAMPLES))
+    set(xxh3_cxx_consumers ON)
+    enable_language(CXX)
+    set(CMAKE_CXX_EXTENSIONS OFF)
 endif()
 
 include(GNUInstallDirs)

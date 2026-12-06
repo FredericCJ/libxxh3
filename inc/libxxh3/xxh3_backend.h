@@ -29,6 +29,11 @@
 
 #include "xxh3.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /** @brief Kernels of the long-input algorithm. */
 typedef enum
 {
@@ -68,6 +73,10 @@ typedef enum
  *         "unknown" for an invalid value.
  */
 [[nodiscard]] char const * xxh3_backend_name (xxh3_backend_t backend);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* LIBXXH3_XXH3_BACKEND_H */
 

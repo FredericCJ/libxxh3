@@ -84,6 +84,9 @@ PenaltyReturnTypeOnItsOwnLine: 1000
 # guard of a header would otherwise defeat clang-format's guard detection.
 IndentCaseLabels: true
 IndentPPDirectives: None
+# The declarations of a public header stay in column 1 inside the
+# extern "C" block that C++ consumers see.
+IndentExternBlock: NoIndent
 
 # Comments are wrapped by hand, as Doxygen markup is layout sensitive.
 ReflowComments: IndentOnly

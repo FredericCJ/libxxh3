@@ -60,7 +60,9 @@ function(xxh3_library target type)
             "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
     )
     add_dependencies(${target} xxh3_version_header)
-    target_compile_features(${target} PUBLIC c_std_23)
+    # C++ consumers need C++17. CMake ignores the feature of a language
+    # that the consumer has not enabled.
+    target_compile_features(${target} PUBLIC c_std_23 INTERFACE cxx_std_17)
     set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 endfunction()
 

@@ -31,6 +31,12 @@
 #include "libxxh3/xxh3.h"
 #include "libxxh3/xxh3_backend.h"
 
+/* The C++ consumer tests use this C module too. */
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /** Exit status that makes CTest report a test as skipped. */
 #define TEST_EXIT_SKIP (77)
 
@@ -194,6 +200,10 @@ bool test_backend_is_required (xxh3_backend_t backend);
  * @return The first available backend in that order.
  */
 xxh3_backend_t test_preferred_backend (void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* TEST_SUPPORT_H */
 
