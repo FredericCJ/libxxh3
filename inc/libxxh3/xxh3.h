@@ -381,6 +381,20 @@ typedef struct
  */
 [[nodiscard]] xxh3_u32_t xxh3_version_number (void);
 
+/**
+ * @brief Report the full version of the linked library.
+ *
+ * @details Compare with #XXH3_VERSION_STRING to detect a header and library
+ * mismatch, including one that #XXH3_VERSION_NUMBER cannot show: a release
+ * candidate and its release have the same number.
+ *
+ * @return A static, NUL-terminated version, such as "1.1.0" or
+ *         "1.1.0-rc.1".
+ *
+ * @since 1.1.0
+ */
+[[nodiscard]] char const * xxh3_version_string (void);
+
 #endif /* LIBXXH3_XXH3_H */
 
 /*** end of file ***/

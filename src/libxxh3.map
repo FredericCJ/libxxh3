@@ -5,6 +5,9 @@
  * ELF version script of the shared library: only the public interface is
  * exported; every other symbol is local. tools/check_symbols.py compares
  * this list with the public headers and with the built library.
+ *
+ * Each minor version that adds functions adds a node, which inherits from
+ * the previous one; a node never changes once released.
  */
 
 LIBXXH3_1.0 {
@@ -37,3 +40,8 @@ LIBXXH3_1.0 {
     local:
         *;
 };
+
+LIBXXH3_1.1 {
+    global:
+        xxh3_version_string;
+} LIBXXH3_1.0;

@@ -11,6 +11,13 @@ the symbols exported by the shared library together with the layout of
 
 ## [Unreleased]
 
+### Added
+
+- `xxh3_version_string()` returns the full version of the linked library,
+  such as `1.1.0` or, for a release candidate, `1.1.0-rc.1`. The
+  `XXH3_VERSION_STRING` macro gives the version of the headers. The
+  function has the new symbol version `LIBXXH3_1.1`.
+
 ### Changed
 
 - The version macros moved to `libxxh3/xxh3_version.h`, a header that the

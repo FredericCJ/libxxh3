@@ -35,6 +35,11 @@
 #define XXH3_VERSION_NUMBER                                                    \
     (((XXH3_VERSION_MAJOR * 10000U) + (XXH3_VERSION_MINOR * 100U))             \
      + XXH3_VERSION_PATCH)
+/**
+ * Full version, such as "1.1.0" or, for a release candidate, "1.1.0-rc.1".
+ * Release tags, package names and the documentation use the same text.
+ */
+#define XXH3_VERSION_STRING "@XXH3_VERSION@"
 /** @} */
 
 #endif /* LIBXXH3_XXH3_VERSION_H */

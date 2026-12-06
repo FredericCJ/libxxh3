@@ -314,6 +314,11 @@ xxh3_u32_t xxh3_version_number (void)
     return XXH3_VERSION_NUMBER;
 }
 
+char const * xxh3_version_string (void)
+{
+    return XXH3_VERSION_STRING;
+}
+
 /**
  * @brief Validate the input and output pointers of a hash function.
  *

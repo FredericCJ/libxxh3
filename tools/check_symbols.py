@@ -11,9 +11,10 @@ Usage: tools/check_symbols.py [--nm NM] [--readelf READELF] LIBRARY...
 
 The functions declared by the public headers (inc/libxxh3/*.h) and the
 global names of the version script (src/libxxh3.map) must be the same
-set. Then, for each LIBRARY:
+set. In the script, each name belongs to one node, and each node after
+the first inherits from an earlier one. Then, for each LIBRARY:
 - a shared library (.so) must export exactly that set, each name bound
-  to a version of the script, and have the SONAME libxxh3.so.<major>,
+  to the version of its node, and have the SONAME libxxh3.so.<major>,
   where <major> comes from the version source, cmake/Xxh3Version.cmake;
 - a static library (.a) must define the whole set, and every other
   external name it defines must carry a libxxh3 prefix, so that it cannot
@@ -50,6 +51,11 @@ INTERNAL_PREFIXES = (
 )
 # A symbol line of nm's POSIX format starts with the name and the type.
 SYMBOL_FIELDS = 2
+# A node of the version script: its name, its body and the node that it
+# inherits from, if any.
+NODE = re.compile(
+    r"([A-Za-z0-9_.]+)\s*\{(.*?)\}\s*([A-Za-z0-9_.]*)\s*;", re.DOTALL
+)
 DESCRIPTION = (__doc__ or "").partition("\n")[0]
 
 
@@ -70,11 +76,21 @@ class Binutils:
 
 
 @dataclasses.dataclass(frozen=True)
+class Script:
+    """The version script: its nodes in order, and the node of each name."""
+
+    nodes: tuple[str, ...]
+    node_of: dict[str, str]
+    problems: list[str]
+
+
+@dataclasses.dataclass(frozen=True)
 class Interface:
-    """The public functions and the version nodes of the script."""
+    """The public functions, the version nodes and the node of each name."""
 
     functions: frozenset[str]
     nodes: frozenset[str]
+    node_of: dict[str, str]
 
 
 def tool(preferred: str, fallback: str, given: str | None) -> str:
@@ -101,17 +117,31 @@ def header_functions() -> set[str]:
     return names
 
 
-def script_names() -> tuple[set[str], set[str]]:
-    """Return the global names and the version nodes of the script."""
+def read_script() -> Script:
+    """Read the nodes of the version script and their global names."""
     text = re.sub(
         r"/\*.*?\*/", " ", VERSION_SCRIPT.read_text("utf-8"), flags=re.DOTALL
     )
-    nodes = re.findall(r"([A-Z0-9_.]+)\s*\{", text)
-    match = re.search(r"global:(.*?)local:", text, flags=re.DOTALL)
-    names = (
-        set(re.findall(r"([a-z0-9_]+);", match.group(1))) if match else set()
-    )
-    return names, set(nodes)
+    nodes: list[str] = []
+    node_of: dict[str, str] = {}
+    problems = []
+    for node, body, parent in NODE.findall(text):
+        if parent and parent not in nodes:
+            problems.append(f"{node} inherits from {parent}, not before it")
+        elif nodes and not parent:
+            problems.append(f"{node} inherits from no node")
+        nodes.append(node)
+        match = re.search(r"global:(.*?)(?:local:|$)", body, flags=re.DOTALL)
+        for name in re.findall(
+            r"([a-z0-9_]+)\s*;", match.group(1) if match else ""
+        ):
+            if name in node_of:
+                problems.append(
+                    f"{name} is in both {node_of[name]} and {node}"
+                )
+            else:
+                node_of[name] = node
+    return Script(tuple(nodes), node_of, problems)
 
 
 def defined_symbols(
@@ -178,9 +208,10 @@ def check_shared(
         for name in sorted(api - exported)
     )
     problems.extend(
-        f"{library.name}: {name} has version {symbols[name] or 'none'}"
+        f"{library.name}: {name} has version {symbols[name] or 'none'}, "
+        f"expected {interface.node_of[name]}"
         for name in sorted(exported & api)
-        if symbols[name] not in interface.nodes
+        if symbols[name] != interface.node_of.get(name)
     )
     soname = soname_problem(tools.readelf, library, major)
     if soname is not None:
@@ -240,16 +271,20 @@ def main() -> int:
     )
 
     api = header_functions()
-    names, nodes = script_names()
-    problems = [
+    script = read_script()
+    names = set(script.node_of)
+    problems = [f"libxxh3.map: {problem}" for problem in script.problems]
+    problems.extend(
         f"libxxh3.map: {name} is declared but not exported"
         for name in sorted(api - names)
-    ]
+    )
     problems.extend(
         f"libxxh3.map: {name} is exported but not declared"
         for name in sorted(names - api)
     )
-    interface = Interface(frozenset(api), frozenset(nodes))
+    interface = Interface(
+        frozenset(api), frozenset(script.nodes), script.node_of
+    )
     for library in options.libraries:
         problems += check_library(tools, library, interface)
     for problem in problems:

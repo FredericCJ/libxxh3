@@ -517,7 +517,7 @@ static void check_corruption (xxh3_stream_t const * p_valid, size_t item)
 }
 
 /**
- * @brief Status and backend names, and the version query.
+ * @brief Status and backend names, and the version queries.
  */
 static void check_names (void)
 {
@@ -554,6 +554,9 @@ static void check_names (void)
                      0U);
     (void)test_check(
         XXH3_VERSION_NUMBER == xxh3_version_number(), "version", 0U);
+    (void)test_check(0 == strcmp(xxh3_version_string(), XXH3_VERSION_STRING),
+                     "version string",
+                     0U);
 }
 
 /**

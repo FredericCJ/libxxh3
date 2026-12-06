@@ -230,7 +230,7 @@ def test_shared_library_problems(
             ),
             (
                 "check_symbols: libxxh3.so.1.0.0: xxh3_hash64 has version "
-                "LIBXXH3_0.9"
+                "LIBXXH3_0.9, expected LIBXXH3_1.0"
             ),
             (
                 "check_symbols: libxxh3.so.1.0.0: SONAME is libxxh3.so.2, "
@@ -251,7 +251,10 @@ def test_unversioned_export_and_missing_soname(
     assert run(repo, fakes, so) == (
         1,
         [
-            "check_symbols: libxxh3.so.1.0.0: xxh3_hash64 has version none",
+            (
+                "check_symbols: libxxh3.so.1.0.0: xxh3_hash64 has version "
+                "none, expected LIBXXH3_1.0"
+            ),
             (
                 "check_symbols: libxxh3.so.1.0.0: SONAME is missing, "
                 "expected libxxh3.so.1"
@@ -259,6 +262,105 @@ def test_unversioned_export_and_missing_soname(
             "check_symbols: 2 API functions, 1 libraries, 2 problems",
         ],
     )
+
+
+# A second node adds a function in version 1.1.
+SCRIPT_1_1 = (
+    VERSION_SCRIPT
+    + """
+LIBXXH3_1.1 {
+    global:
+        xxh3_version_string;
+} LIBXXH3_1.0;
+"""
+)
+HEADER_1_1 = header_text().replace(
+    "#endif", "char const *xxh3_version_string(void);\n\n#endif"
+)
+
+
+@pytest.mark.parametrize(
+    ("version", "problems"),
+    [
+        ("LIBXXH3_1.1", []),
+        (
+            "LIBXXH3_1.0",
+            [
+                (
+                    "check_symbols: libxxh3.so.1.0.0: xxh3_version_string has "
+                    "version LIBXXH3_1.0, expected LIBXXH3_1.1"
+                )
+            ],
+        ),
+    ],
+)
+def test_each_function_has_the_version_of_its_node(
+    tmp_path: pathlib.Path,
+    fakes: tuple[pathlib.Path, pathlib.Path],
+    version: str,
+    problems: list[str],
+) -> None:
+    repo = create_repo(
+        tmp_path / "repo",
+        {
+            "inc/libxxh3/xxh3.h": HEADER_1_1,
+            "src/libxxh3.map": SCRIPT_1_1,
+            SOURCE: version_source("1.1.0"),
+        },
+    )
+    dynsym = (
+        GOOD_DYNSYM
+        + "LIBXXH3_1.1 A 0000000000000000 0000000000000000\n"
+        + f"xxh3_version_string@@{version} T 0000000000001150 08\n"
+    )
+    so = shared(tmp_path, dynsym)
+    assert run(repo, fakes, so) == (
+        1 if problems else 0,
+        [
+            *problems,
+            (
+                "check_symbols: 3 API functions, 1 libraries, "
+                f"{len(problems)} problems"
+            ),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("script", "problem"),
+    [
+        (
+            SCRIPT_1_1 + "LIBXXH3_1.2 {\n    global:\n        xxh3_hash64;\n"
+            "} LIBXXH3_1.1;\n",
+            "xxh3_hash64 is in both LIBXXH3_1.0 and LIBXXH3_1.2",
+        ),
+        (
+            SCRIPT_1_1.replace("} LIBXXH3_1.0;", "} LIBXXH3_1.2;"),
+            "LIBXXH3_1.1 inherits from LIBXXH3_1.2, not before it",
+        ),
+        (
+            SCRIPT_1_1.replace("} LIBXXH3_1.0;", "};"),
+            "LIBXXH3_1.1 inherits from no node",
+        ),
+    ],
+)
+def test_version_script_problems(
+    tmp_path: pathlib.Path,
+    fakes: tuple[pathlib.Path, pathlib.Path],
+    script: str,
+    problem: str,
+) -> None:
+    repo = create_repo(
+        tmp_path / "repo",
+        {
+            "inc/libxxh3/xxh3.h": HEADER_1_1,
+            "src/libxxh3.map": script,
+            SOURCE: version_source("1.1.0"),
+        },
+    )
+    status, output = run(repo, fakes, static(tmp_path))
+    assert status == 1
+    assert output[0] == f"check_symbols: libxxh3.map: {problem}"
 
 
 def test_major_version_comes_from_the_version_source(
