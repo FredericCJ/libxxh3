@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# Development environment of the repository tooling (tools/*.py). The
+# tools themselves use the Python standard library only; this project
+# pins the checkers that lint and test them, and the linters of the
+# workflows and CMake files. uv.lock records every version and hash:
+#   uv sync --locked --project tools
+# ci/run_job.sh tooling runs every check. See doc/ci_cd.md.
+
+[project]
+name = "libxxh3-tools"
+version = "0"
+description = "Repository tooling of libxxh3 (not distributed)"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "gersemi==0.29.2",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pyyaml==6.0.4",
+    "ruff==0.17.6",
+    "types-pyyaml==6.0.12.20261122",
+    "zizmor==1.33.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 79
+target-version = "py312"
+
+[tool.ruff.lint]
+# PEP 8 and PEP 257 style, pyflakes, bugbear, the bandit rules behind the
+# OpenSSF secure coding guide for Python (subprocess, input, temporary
+# files), pylint, mccabe and modernisation rules.
+select = [
+    "A", "ARG", "B", "BLE", "C4", "C90", "D", "DTZ", "E", "EM", "ERA",
+    "EXE", "F", "FBT", "FURB", "I", "ISC", "N", "PERF", "PIE", "PL",
+    "PT", "PTH", "RET", "RSE", "RUF", "S", "SIM", "SLF", "T10", "TRY",
+    "UP", "W",
+]
+ignore = [
+    # The tools run git, gh, cmake and the compilers by name, with argument
+    # lists and never through a shell (S602/S604/S605 stay enabled), so
+    # every call would match these two rules.
+    "S603",
+    "S607",
+    # Command-line tools report through print().
+    "T201",
+    # Messages are short and read better inline.
+    "EM101",
+    "EM102",
+    "TRY003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "D",        # test names describe the case
+    "PLR2004",  # expected values are literal
+    "S101",     # pytest uses assert
+    "SLF001",   # tests may reach module internals
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.ruff.lint.mccabe]
+# The ESA software engineering standard threshold for new code.
+max-complexity = 10
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+files = ["."]
+exclude = ["^build/", "^\\.venv/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The tests import the tools as modules, and the tests package itself.
+pythonpath = ["."]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true
