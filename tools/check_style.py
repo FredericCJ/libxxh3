@@ -102,6 +102,10 @@ EXEMPTIONS = (
     ("4.2.a", "*_main.c", "DEV-07"),
 )
 
+# x86 vector types (__m128i, __m256d, __m512 ...); the Arm and RISC-V
+# vector types end in _t like other type names.
+X86_VECTOR_TYPE = re.compile(r"__m[0-9]+[a-z]?")
+
 STANDARD_HEADERS = {
     "assert",
     "complex",
@@ -203,22 +207,6 @@ TYPE_WORDS = {
     "volatile",
     "_BitInt",
 }
-# Tokens after which "(" cannot start a cast: calls, sizeof and the like.
-NOT_CAST_BEFORE = {
-    "sizeof",
-    "alignof",
-    "_Alignof",
-    "typeof",
-    "_BitInt",
-    "static_assert",
-    "if",
-    "while",
-    "for",
-    "switch",
-    "return",
-}
-
-
 # The statements whose body a break leaves, when no switch is nearer.
 LOOP_KEYWORDS = ("for", "while", "do")
 # The keywords whose rule is broken by their mere use.
@@ -446,7 +434,7 @@ def is_type_word(word: str) -> bool:
     return (
         word in TYPE_WORDS
         or word.endswith("_t")
-        or (word.startswith(("__m", "sv", "v")) and word.endswith("_t"))
+        or X86_VECTOR_TYPE.fullmatch(word) is not None
     )
 
 
@@ -650,16 +638,16 @@ class Checker:
     ) -> None:
         """Check the include and macro rules of the directives."""
         for line, directive in directives:
-            include = re.match(r'#\s*include\s*[<"]([^>"]+)[>"]', directive)
+            include = re.match(r'#\s*include\s*([<"])([^>"]+)[>"]', directive)
             if include:
-                target = include.group(1)
+                delimiter, target = include.group(1, 2)
                 if target.startswith("/") or re.match(r"[A-Za-z]:", target):
                     self.report(path, line, "4.3.d", target)
                 if not target.endswith(".h"):
                     self.report(path, line, "4.3.f", target)
                 if (
                     path.parts[0] == "inc"
-                    and directive.split()[1][0] == '"'
+                    and delimiter == '"'
                     and not (ROOT / path.parent / target).is_file()
                     and not (ROOT / "inc" / target).is_file()
                 ):

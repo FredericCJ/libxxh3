@@ -180,6 +180,15 @@ SNIPPETS = [
         ),
         "(uint8_t",
     ),
+    (
+        "    total = (__m128i)limit;\n",
+        "body",
+        (
+            "1.6.a: cast without a comment on its line or before its "
+            "statement: (__m128i)"
+        ),
+        "(__m128i)limit",
+    ),
     ("    auto uint32_t spare = 0U;\n", "body", "1.7.a: auto keyword", "auto"),
     (
         "    register uint32_t spare = 0U;\n",
@@ -691,6 +700,24 @@ def test_public_header_includes(tmp_path: pathlib.Path) -> None:
     assert result.returncode == 1
     assert result.stdout == (
         f"inc/libxxh3/sample.h:{line_of(public, 'private.h')}: BARR 4.2.d: "
+        "public header includes a private header: private.h\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "directive", ['#include"private.h"', '# include "private.h"']
+)
+def test_public_header_include_spellings(
+    tmp_path: pathlib.Path, directive: str
+) -> None:
+    public = HEADER.replace(
+        "#include <stdint.h>\n", f"#include <stdint.h>\n{directive}\n"
+    )
+    repo = make(tmp_path, {"inc/libxxh3/sample.h": public})
+    result = repo.tool("check_style.py", "inc/libxxh3/sample.h")
+    assert result.returncode == 1
+    assert result.stdout == (
+        f"inc/libxxh3/sample.h:{line_of(public, directive)}: BARR 4.2.d: "
         "public header includes a private header: private.h\n"
     )
 
