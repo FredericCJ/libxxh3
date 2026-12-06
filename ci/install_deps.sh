@@ -21,7 +21,6 @@
 #   coverage   gcovr
 #   valgrind   Valgrind
 #   abi        libabigail tools (abidiff)
-#   reference  upstream xxHash (differential tests)
 #   i686       32-bit x86 GCC 15 cross toolchain (C and C++), sysroot and QEMU
 #   aarch64    AArch64 GCC 15 cross toolchain (C and C++), sysroot and QEMU
 #   riscv64    RV64 GCC 15/16 cross toolchains (C++ with 16), sysroot and QEMU
@@ -61,9 +60,6 @@ libc6-dev"
         abi)
             packages="${packages} abigail-tools"
             ;;
-        reference)
-            packages="${packages} libxxhash-dev"
-            ;;
         i686)
             packages="${packages} gcc-15-i686-linux-gnu g++-15-i686-linux-gnu \
 libc6-dev-i386-cross qemu-user"
@@ -87,7 +83,7 @@ qemu-user"
             ;;
         all)
             for profile in base gcc clang lint docs coverage valgrind abi \
-                reference aarch64 riscv64 s390x x86emu; do
+                aarch64 riscv64 s390x x86emu; do
                 add_profile "${profile}"
             done
             # The i686 cross toolchain is only published for x86-64 hosts.

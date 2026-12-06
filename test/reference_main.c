@@ -13,8 +13,10 @@
  *
  * @details Usage: reference_main [BACKEND]
  *
- * Compares every variant of both widths with libxxhash, which shares no
- * code with this library:
+ * Compares every variant of both widths with xxHash, which shares no code
+ * with this library. The build makes the oracle from pinned sources
+ * (cmake/Xxh3Oracle.cmake) and names it in XXH3_ORACLE_IDENTITY, which the
+ * test prints; it checks that the oracle reports the pinned version:
  * - every length from 0 to 4096 octets, with secret sizes cycling through
  *   the block-boundary sizes and seeds 0, all ones and random;
  * - 256 random lengths up to 1 MiB;
@@ -25,7 +27,7 @@
  * The canonical forms are compared byte for byte. The backend argument
  * works as in regression_main.c.
  *
- * Deviation DEV-07: host program; it uses stdio, the heap and libxxhash.
+ * Deviation DEV-07: host program; it uses stdio, the heap and xxHash.
  */
 
 /**
@@ -182,7 +184,16 @@ int main (int argc, char * argv[])
         }
 
         free(p_data);
-        (void)printf("xxHash %u, backend %s\n",
+        /* A pinned oracle must be the release that the build names. */
+        if (0U != XXH3_ORACLE_VERSION)
+        {
+            (void)test_check(XXH3_ORACLE_VERSION == XXH_versionNumber(),
+                             "oracle version",
+                             0U);
+        }
+
+        (void)printf("oracle: %s (XXH_versionNumber %u)\nbackend %s\n",
+                     XXH3_ORACLE_IDENTITY,
                      XXH_versionNumber(),
                      xxh3_backend_name(xxh3_backend_active()));
         status = test_finish("reference");

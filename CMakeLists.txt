@@ -41,7 +41,11 @@ set(XXH3_CXX_STANDARDS
 )
 option(XXH3_BUILD_BENCHMARKS "Build the throughput benchmarks" OFF)
 option(XXH3_BUILD_DOCS "Add the docs target (needs Doxygen)" OFF)
-option(XXH3_REFERENCE_TESTS "Compare results with libxxhash" OFF)
+option(
+    XXH3_REFERENCE_TESTS
+    "Compare results with xxHash, built from pinned sources"
+    OFF
+)
 option(
     XXH3_FORCE_LIMB_MULTIPLICATION
     "Use 32-bit limb products even if unsigned _BitInt(128) exists"

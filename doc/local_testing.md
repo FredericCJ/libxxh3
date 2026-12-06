@@ -38,7 +38,11 @@ A job name is either:
 `package-aarch64` and `abi-aarch64` need an AArch64 host. The `abi-*` jobs
 need the release tags in the clone. `dockerfile` runs on the host,
 because it needs Docker. `tooling` downloads its pinned tools into
-`build/tooling` on its first run.
+`build/tooling` on its first run. `reference` and `lint` download the pinned
+xxHash tarball, the test oracle, into their build trees when they first
+configure; without a network, configure them with
+`-DXXH3_ORACLE_ARCHIVE=<copy of the tarball>` (see
+[validation](validation.md)).
 
 ## Without Docker
 

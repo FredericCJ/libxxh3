@@ -112,7 +112,7 @@ removed in the next MAJOR version at the earliest.
 | Programs of the previous release run | `ci/check_abi.sh`: the API test, regression test and example of that release, built from its sources against its installed package (`test/compat`), run against the candidate library alone | `ABI` jobs |
 | C and C++ views agree | `cxx.abi`, `cxx.header.*` | Every test job, all targets |
 | Installed metadata | The C and C++ examples built from each package through CMake (C++-only projects included) and pkg-config | Package jobs |
-| Hash values | Golden vectors, differential test against libxxhash | Every test job, `reference` |
+| Hash values | Golden vectors, differential test against xxHash 0.8.3 built from pinned sources | Every test job, `reference` |
 
 `tools/check_abi.py` classifies the `abidiff` report:
 

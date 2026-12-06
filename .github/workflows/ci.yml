@@ -124,7 +124,7 @@ jobs:
       - name: Trust the workspace
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
-        run: ci/install_deps.sh base gcc clang lint reference aarch64 riscv64
+        run: ci/install_deps.sh base gcc clang lint aarch64 riscv64
       - name: clang-tidy and cppcheck (MISRA C) on x86-64, AArch64 and RV64
         run: ci/run_job.sh lint
 
@@ -145,7 +145,7 @@ jobs:
           - { job: asan-gcc, deps: base gcc }
           - { job: asan-clang, deps: base clang }
           - { job: valgrind, deps: base gcc valgrind }
-          - { job: reference, deps: base gcc reference }
+          - { job: reference, deps: base gcc }
           - { job: coverage, deps: base gcc coverage }
           - { job: analyzer, deps: base gcc }
           - { job: x86-sse2, deps: base gcc x86emu }
@@ -206,7 +206,7 @@ jobs:
           - { job: gcc-release, deps: base gcc }
           - { job: clang-release, deps: base clang }
           - { job: asan-gcc, deps: base gcc }
-          - { job: reference, deps: base gcc reference }
+          - { job: reference, deps: base gcc }
     steps:
       - name: Install git
         run: |

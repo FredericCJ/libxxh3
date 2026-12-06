@@ -13,7 +13,7 @@
 #   regression.auto       golden vectors, normal policy           [vectors]
 #   regression.shared     golden vectors, shared library          [vectors]
 #   regression.<backend>  golden vectors, forced backend          [vectors]
-#   reference.<variant>   comparison with libxxhash               [reference]
+#   reference.<variant>   comparison with xxHash (the oracle)     [reference]
 #   vector_drift          regenerated vectors equal the committed [reference]
 #   cxx.*                 the headers as C++ consumers see them   [cxx]
 #                         (see cxx/CMakeLists.txt)
@@ -77,14 +77,9 @@ if(xxh3_cxx_consumers)
 endif()
 
 if(XXH3_REFERENCE_TESTS)
-    find_path(XXH3_XXHASH_INCLUDE_DIR xxhash.h REQUIRED)
-    find_library(XXH3_XXHASH_LIBRARY NAMES xxhash REQUIRED)
-    add_library(xxh3_xxhash INTERFACE)
-    target_include_directories(
-        xxh3_xxhash
-        INTERFACE "${XXH3_XXHASH_INCLUDE_DIR}"
-    )
-    target_link_libraries(xxh3_xxhash INTERFACE "${XXH3_XXHASH_LIBRARY}")
+    # xxHash built from pinned sources (cmake/Xxh3Oracle.cmake).
+    include(Xxh3Oracle)
+    xxh3_add_oracle()
 
     xxh3_test_program(xxh3_reference_auto reference_main.c xxh3_internal)
     target_link_libraries(xxh3_reference_auto PRIVATE xxh3_xxhash)

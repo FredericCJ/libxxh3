@@ -50,7 +50,7 @@ documentation and release pipelines:
 | `scalar-gcc`, `scalar-clang` | x86-64 | SIMD disabled, `-pedantic-errors`: the strictly conforming C23 subset; in `scalar-clang`, the C++ tests use G++ against the Clang library |
 | `asan-gcc`, `asan-clang` | x86-64 | AddressSanitizer and UndefinedBehaviorSanitizer |
 | `valgrind` | x86-64 | Valgrind memcheck on every test |
-| `reference` | x86-64 | Differential test against libxxhash, for each kernel; the committed golden vectors are regenerated and compared |
+| `reference` | x86-64 | Differential test against xxHash 0.8.3, built from pinned sources (see [validation](validation.md)), for each kernel; the committed golden vectors are regenerated and compared |
 | `coverage` | x86-64 | Line coverage of at least 95 %; the report is kept as an artifact |
 | `analyzer` | x86-64 | GCC static analyzer |
 | `x86-sse2`, `x86-avx2` | x86-64 | QEMU CPU models `Nehalem` and `Haswell-noTSX`: the SSE2 and AVX2 kernels are required to run |
