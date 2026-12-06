@@ -18,7 +18,8 @@
 #
 # The image is built from ci/docker/Dockerfile when it is missing. The
 # sources are mounted read-only; build trees go to BUILD_DIR (default:
-# build/ in the repository).
+# build/ in the repository). In a git worktree, the repository's common
+# git directory is also mounted, read-only, at its own path.
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,12 +52,16 @@ if ! docker image inspect "${image}" >/dev/null 2>&1; then
         "${root}/ci"
 fi
 mkdir -p "${build}"
+# A worktree's .git file names a directory inside the main repository's
+# .git, so git needs that directory at the same path in the container.
+common="$(git -C "${root}" rev-parse --path-format=absolute --git-common-dir)"
 
 run()
 {
     echo "=== ${1}"
     docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp \
         --volume "${root}:/src:ro" --volume "${build}:/src/build" \
+        --volume "${common}:${common}:ro" \
         --workdir /src "${image}" ci/run_job.sh "${1}"
 }
 
