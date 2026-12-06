@@ -62,6 +62,13 @@ reject a fixture with seeded faults, with exactly the expected diagnostics,
 and accept a compliant twin. The "Gate tests" section of
 [CI/CD](ci_cd.md) lists them.
 
+The build is tested as well. The version header is generated, so the tests
+of the tooling change each of its inputs, delete it, and check that the
+build regenerates it, recompiles what includes it, and then has nothing to
+do. Every release asset must carry the same full version
+(`tools/check_dist.py`), and every exported function the symbol version of
+its node in `src/libxxh3.map` (`tools/check_symbols.py`).
+
 ## Limits
 
 - No RISC-V hardware is used: the RVV kernel is validated under QEMU only.

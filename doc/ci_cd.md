@@ -61,7 +61,7 @@ documentation and release pipelines:
 | `riscv64-clang`, `riscv64-gcc` | x86-64 | QEMU: without the V extension, then RVV with VLEN 128, 256, 512 and 1024 |
 | arm64 jobs | arm64 | Native AArch64: release builds with both compilers, sanitizers and the differential test |
 | Documentation | x86-64 | Doxygen with warnings as errors, and its gate test; the HTML is kept as an artifact |
-| Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is checked: exported symbols, and the example built against the installed CMake package and pkg-config file |
+| Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is checked: its name, root directory and version fields (`tools/check_dist.py`), exported symbols, and the example built against the installed CMake package and pkg-config file |
 | Benchmark | x86-64 | On pushes to `main` only, informational |
 | CI result | x86-64 | Aggregates the required jobs |
 
@@ -91,7 +91,11 @@ themselves use the standard library only.
 The pytest suite in `tools/tests/` covers the checkers and the release
 script, `ci-ok`, the policy shared by all workflows (read-only default
 permissions, timeouts, actions pinned to a commit, checkouts without
-credentials) and the failure paths of the CI scripts. Its tests use
+credentials) and the failure paths of the CI scripts. It also runs CMake
+on the version source, to compare its grammar with that of
+`tools/version_source.py`, and builds the library with GCC, to check that
+the version header is regenerated after an input changes or the header is
+deleted, and that a build with nothing to do does nothing. Its tests use
 temporary repositories, throwaway SSH keys, and fake `gh` and `curl`
 commands. They never use the network or the user's git configuration.
 
@@ -162,14 +166,17 @@ changelog, and creates a signed commit and a signed annotated tag. Pushing the
 tag starts `release.yml`:
 
 1. **Verify** (`tools/check_release.py`). The tag must:
-   - be a SemVer version;
-   - match the header version;
+   - be `v` followed by a version that the version source accepts;
+   - be the version of `cmake/Xxh3Version.cmake`, pre-release included;
    - have a changelog section;
    - carry a valid signature, and point to a commit with a valid signature,
      both by a key of `.github/allowed_signers`;
    - point to a commit of `main` or of `release/X.Y`.
 2. **CI**: the whole CI workflow runs on the tagged commit.
-3. **Publish** (needs both). The release carries:
+3. **Publish** (needs both). `tools/check_dist.py --release` must find the
+   same full version in the name, the root directory and the version fields
+   of every asset, and the right digests in `SHA256SUMS`. The release
+   carries:
    - the three packages built by CI;
    - the documentation archive and the source archive (`git archive`);
    - `SHA256SUMS`;
@@ -186,6 +193,8 @@ tag starts `release.yml`:
 | `libxxh3-X.Y.Z-docs-html.tar.gz` | HTML documentation |
 | `libxxh3-X.Y.Z-src.tar.gz` | Sources at the tag |
 | `SHA256SUMS` | SHA-256 sums of the archives |
+
+X.Y.Z stands for the full version, such as `1.1.0` or `1.1.0-rc.1`.
 
 To check a downloaded archive:
 

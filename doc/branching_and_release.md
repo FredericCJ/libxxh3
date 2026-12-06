@@ -74,7 +74,8 @@ Enable the hooks with `git config core.hooksPath .githooks`.
 
 libxxh3 follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html):
 
-- The **API** is the content of the three public headers.
+- The **API** is the content of the public headers: the three in
+  `inc/libxxh3/` and the generated `libxxh3/xxh3_version.h`.
 - The **ABI** is the set of exported functions, their versions in
   `src/libxxh3.map`, and the layout of `xxh3_stream_t`.
 - A **major** version breaks the API or the ABI. The SONAME changes with it
@@ -86,9 +87,34 @@ libxxh3 follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 - Hash values never change for given inputs: they are defined by the xxHash
   specification.
 
-`XXH3_VERSION_MAJOR`, `_MINOR` and `_PATCH` in `inc/libxxh3/xxh3.h` are the
-single source of the version. CMake, the package files and the release
-checks read them.
+### Version source
+
+`cmake/Xxh3Version.cmake` holds the version, once:
+`set(XXH3_VERSION "X.Y.Z")`, or `"X.Y.Z-rc.N"` for a release candidate. Its
+grammar is SemVer 2.0.0 without leading zeros, with `rc.N` (N >= 1) as the
+only pre-release; MINOR and PATCH stay below 100 and MAJOR below 1000, so
+that `XXH3_VERSION_NUMBER` is unambiguous. CMake validates it before
+`project()`, and `tools/version_source.py` applies the same grammar: its
+tests run both on the same versions. `tools/release.py` is the only tool
+that writes it.
+
+Every other version field derives from it:
+
+| Field | For 1.1.0-rc.1 |
+| --- | --- |
+| Release tag, checked by `tools/check_release.py` | `v1.1.0-rc.1` |
+| `XXH3_VERSION_STRING` and `xxh3_version_string()` | `1.1.0-rc.1` |
+| Names and root directories of the packages, documentation and source archives | `libxxh3-1.1.0-rc.1-…` |
+| Doxygen project number | `1.1.0-rc.1` |
+| `XXH3_VERSION_MAJOR`, `_MINOR`, `_PATCH` | 1, 1, 0 |
+| `XXH3_VERSION_NUMBER` and `xxh3_version_number()` | 10100 |
+| CMake project and package version file, pkg-config `Version` | `1.1.0` |
+| Shared library | `libxxh3.so.1.1.0`, SONAME `libxxh3.so.1` |
+
+The last fields keep MAJOR.MINOR.PATCH: CMake and pkg-config compare
+versions as numbers and cannot order a pre-release. `tools/check_dist.py`
+cross-checks the fields of each package in CI, and of every asset before a
+release is published.
 
 ## Tags
 

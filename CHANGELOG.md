@@ -5,9 +5,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The public
-API is made of the three headers under `inc/libxxh3/`. The ABI is made of
-the symbols exported by the shared library together with the layout of
-`xxh3_stream_t`.
+API is made of the headers under `inc/libxxh3/` and the generated
+`libxxh3/xxh3_version.h`. The ABI is made of the symbols exported by the
+shared library together with the layout of `xxh3_stream_t`.
 
 ## [Unreleased]
 

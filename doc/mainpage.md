@@ -19,9 +19,10 @@ implementation, xxHash 0.8.3.
 
 | Header | Content |
 | --- | --- |
-| @ref xxh3.h | One-shot hashes, seeds and secrets, canonical forms, status codes, version |
+| @ref xxh3.h | One-shot hashes, seeds and secrets, canonical forms, status codes, version queries |
 | @ref xxh3_stream.h | Streaming hashes over data that arrives in pieces |
 | @ref xxh3_backend.h | The kernel that runs, and the kernels compiled in |
+| @ref xxh3_version.h | Version macros, generated from the version source; included by xxh3.h |
 
 Include the headers as `#include <libxxh3/xxh3.h>`. With CMake, link the
 target `libxxh3::xxh3` (or `libxxh3::xxh3_static`, `libxxh3::xxh3_shared`)

@@ -4,11 +4,12 @@
 
 Each module is a `.c` file with a header of the same name (BARR-C:2018 rule
 4.2.a). The public headers are installed under `include/libxxh3/`. The other
-headers are private to `src/`.
+headers are private to `src/`. The public header `libxxh3/xxh3_version.h`
+has no source file: CMake generates it (see "Build structure").
 
 | Module | Visibility | Language | Role |
 | --- | --- | --- | --- |
-| `xxh3` | Public | ISO C23 | One-shot hashes, secret derivation, canonical forms, status names, version. Validates every argument. |
+| `xxh3` | Public | ISO C23 | One-shot hashes, secret derivation, canonical forms, status names, version queries. Validates every argument. |
 | `xxh3_stream` | Public | ISO C23 | Streaming state: buffering, digests that leave the state unchanged. Validates the state before each use. |
 | `xxh3_backend` | Public | ISO C23 | Kernel names, the kernels compiled in, and the selection policy. |
 | `xxh3_core` | Private | ISO C23 | The algorithm: short (0 to 16 octets), medium (17 to 240 octets) and long inputs, final mixing, the default secret and secret derivation. |
@@ -91,6 +92,13 @@ that static analysis can follow every call.
 
 ## Build structure
 
+- `cmake/Xxh3Version.cmake` holds the version; CMake validates it before
+  `project()`. The configuration generates `libxxh3/xxh3_version.h` in the
+  build tree from `inc/libxxh3/xxh3_version.h.in`, because the kernel probes
+  compile the public headers. A custom command, whose inputs are the version
+  source, the template and the generator script, regenerates the header in
+  any build that finds it missing or older than one of them. Every library
+  target depends on it.
 - Each kernel is an object library compiled with its own instruction-set
   options. Everything else is compiled for the baseline of the
   architecture.
@@ -100,9 +108,10 @@ that static analysis can follow every call.
   that the toolchain cannot build is left out, unless `XXH3_REQUIRE_BACKENDS`
   names it, in which case the configuration fails.
 - The static and shared libraries are built from the same position-independent
-  objects. The shared library exports exactly the 25 functions of the public
-  interface, through the version script `src/libxxh3.map` (node
-  `LIBXXH3_1.0`). Its SONAME is `libxxh3.so.1`.
+  objects. The shared library exports exactly the 26 functions of the public
+  interface, through the version script `src/libxxh3.map`: 25 in node
+  `LIBXXH3_1.0` and `xxh3_version_string` in node `LIBXXH3_1.1`. Its SONAME
+  is `libxxh3.so.1`.
 - The tests link test-only libraries (`xxh3_forced_<kernel>`) that pin one
   kernel, so that each kernel runs the golden vectors and the differential
   test.
