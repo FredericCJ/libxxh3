@@ -16,7 +16,8 @@ fix(stream): reject a NULL digest pointer
 - [ ] Commits follow Conventional Commits and are signed.
 - [ ] `CHANGELOG.md` has an `[Unreleased]` entry for any change that users can see.
 - [ ] New or changed code has tests, and Doxygen comments for every entity.
-- [ ] `ci/run_local.sh style lint` passes, as do the test jobs that the change affects.
+- [ ] `ci/run_local.sh style tooling lint` passes, as do the test jobs that
+      the change affects.
 - [ ] No new analyzer suppression, or each new one names a deviation in
       `doc/compliance/deviations.md` or an analysis-scope reason.
 - [ ] Compliance records updated if the change affects a guideline

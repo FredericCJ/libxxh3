@@ -12,8 +12,9 @@ documentation and release pipelines:
 ## Principles
 
 - **The same commands everywhere.** Each job runs `ci/run_job.sh JOB` in an
-  `ubuntu:26.04` container. `ci/install_deps.sh` installs exactly the
-  packages the job needs. `ci/run_local.sh` runs the same script in the
+  `ubuntu:26.04` container; only the Dockerfile check runs on the runner
+  itself, because it needs a Docker daemon. `ci/install_deps.sh` installs
+  exactly the packages the job needs. `ci/run_local.sh` runs the same script in the
   development image, built from `ci/docker/Dockerfile`, so a job that passes
   locally passes in CI.
 - **The build is described once.** Every configuration is a CMake preset, and
@@ -29,12 +30,20 @@ documentation and release pipelines:
 - **One required check.** The `CI result` job (`ci-ok`) succeeds only when
   every other required job succeeds. A repository ruleset requires that
   single check, so the job matrix can change without changing the rules.
+  `tools/tests/test_ci_workflow.py` checks that it needs every job except
+  the benchmark, that it runs when a needed job fails, and that it rejects
+  `failure`, `cancelled`, `skipped` and an empty result list.
+- **The tooling is code.** The scripts, workflows, Dockerfile, CMake files
+  and Python tools are linted and tested like the library, with pinned
+  tools (see "Tooling checks" below).
 
 ## CI workflow
 
 | Job | Runner | What it checks |
 | --- | --- | --- |
 | Conformance | x86-64 | Conventional Commits and the SSH signature of every new commit (`tools/check_commits.py --signatures`); clang-format; BARR-C:2018 rules (`tools/check_style.py`); changelog format |
+| Tooling | x86-64 | Shell scripts, workflows, Dockerfile, CMake files and Python tools (see "Tooling checks" below) |
+| Dockerfile | x86-64 runner | BuildKit checks of `ci/docker/Dockerfile` (`docker build --check`) |
 | Static analysis | x86-64 | clang-tidy, and cppcheck with the MISRA addon, on x86-64, AArch64 and RV64 builds |
 | `gcc-release`, `clang-release` | x86-64 | Release builds and all tests with each compiler |
 | `limb` | x86-64 | The 32-bit limb multiplication that replaces `unsigned _BitInt(128)` |
@@ -58,6 +67,45 @@ documentation and release pipelines:
 
 Emulated jobs set `XXH3_TEST_REQUIRE_BACKENDS`, so a test fails instead of
 being skipped when the expected kernel does not run.
+
+### Tooling checks
+
+`ci/run_job.sh tooling` checks everything that is not C:
+
+| Files | Checks | Configuration |
+| --- | --- | --- |
+| Shell scripts, found by their `#!` line | shellcheck, which takes the dialect from that line; shfmt | `.editorconfig` (POSIX sh, 4 spaces, operators first) |
+| Workflows | actionlint, which also runs shellcheck on every `run:` script; zizmor, with its online audits when a token is available | Inline `zizmor: ignore` comments, each with its reason |
+| `ci/docker/Dockerfile` | hadolint; BuildKit checks in the Dockerfile job | |
+| CMake files | gersemi | `.gersemirc` |
+| `tools/*.py` | ruff (PEP 8, PEP 257, bugbear, the bandit rules for subprocess, input and temporary files, pylint, mccabe complexity at most 10), `ruff format`, `mypy --strict` and pytest | `tools/pyproject.toml` |
+
+The tools are pinned. `ci/install_tools.sh` downloads the binaries listed in
+`ci/tools.lock` and checks each one against its SHA-256 and its reported
+version. The Python checkers are locked with their hashes in
+`tools/uv.lock`, and `uv sync --locked` refuses a lock that no longer matches
+`tools/pyproject.toml`. Both are installed under `build/tooling`, so the
+sources stay read-only and a local run reuses them. The Python tools
+themselves use the standard library only.
+
+The pytest suite in `tools/tests/` covers the checkers and the release
+script, `ci-ok`, the policy shared by all workflows (read-only default
+permissions, timeouts, actions pinned to a commit, checkouts without
+credentials) and the failure paths of the CI scripts. Its tests use
+temporary repositories, throwaway SSH keys, and fake `gh` and `curl`
+commands. They never use the network or the user's git configuration.
+
+Two zizmor findings are accepted:
+
+- `dangerous-triggers` on the `workflow_run` trigger of `docs.yml`. The job
+  publishes only after a successful CI run of a push to `main` in this
+  repository, and checks out no pull request code.
+- `self-repository` on the CI call in `release.yml`. A local reusable
+  workflow is read from the commit that triggered the run, which is what the
+  `$/` form also does. actionlint does not support that form yet.
+
+The container images are not yet pinned by digest. That comes with
+reproducible builds, together with zizmor's pedantic persona.
 
 ## Documentation workflow
 
@@ -109,6 +157,12 @@ gh attestation verify libxxh3-X.Y.Z-linux-x86_64.tar.gz --repo FredericCJ/libxxh
 
 - **Action versions.** The pinned actions are updated by hand: resolve the new
   tag to its commit SHA, and update the SHA and the version comment together.
+- **Tool versions.** To update a linter, take the SHA-256 that GitHub
+  records for each release asset (`gh api
+  repos/OWNER/REPO/releases/tags/TAG --jq '.assets[] | [.name, .digest]'`)
+  and update `ci/tools.lock`. For a Python checker, change its pin in
+  `tools/pyproject.toml`, then run `uv lock --project tools`. Fix the new
+  findings in the same pull request.
 - **Toolchains.** They come from the Ubuntu 26.04 archive: GCC 15 and 16 cross
   compilers, Clang 21, QEMU 10, Doxygen and cppcheck. Intel SDE is downloaded
   by `ci/install_sde.sh`, which checks its SHA-256 sum.

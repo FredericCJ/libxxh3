@@ -39,7 +39,7 @@ container provides all of them, together with the emulators; see
 5. Run the checks locally:
 
    ```sh
-   ci/run_local.sh style lint gcc-release asan-clang
+   ci/run_local.sh style tooling lint gcc-release asan-clang
    ```
 
    Run the emulated jobs too when you change a kernel or the CPU query, for

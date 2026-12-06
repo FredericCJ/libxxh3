@@ -8,7 +8,7 @@ commands as in GitHub Actions.
 Requirements: Docker, and an x86-64 host for the x86 emulation jobs.
 
 ```sh
-ci/run_local.sh style lint                # conformance and static analysis
+ci/run_local.sh style tooling lint        # conformance and static analysis
 ci/run_local.sh gcc-release asan-clang    # some test jobs
 ci/run_local.sh aarch64-gcc riscv64-clang # emulated AArch64 and RV64
 ci/run_local.sh package-x86_64            # release archive and its checks
@@ -29,11 +29,13 @@ The sources are mounted read-only. Build trees go to `build/` in the
 repository, or to the directory given with `-b`.
 
 A job name is either:
-- one of `style`, `lint`, `package-x86_64`, `package-aarch64` and
-  `package-riscv64` (see `ci/run_job.sh`);
+- one of `style`, `tooling`, `dockerfile`, `lint`, `package-x86_64`,
+  `package-aarch64` and `package-riscv64` (see `ci/run_job.sh`);
 - a CMake workflow preset without its `ci-` prefix.
 
-`package-aarch64` needs an AArch64 host.
+`package-aarch64` needs an AArch64 host. `dockerfile` runs on the host,
+because it needs Docker. `tooling` downloads its pinned tools into
+`build/tooling` on its first run.
 
 ## Without Docker
 
