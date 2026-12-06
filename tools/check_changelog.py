@@ -120,7 +120,7 @@ def parse(text: str) -> tuple[list[Section], dict[str, Link]]:
     for number, line in enumerate(text.splitlines(), start=1):
         link = LINK.fullmatch(line)
         if link:
-            links[link.group(1).lower()] = Link(number, link.group(2))
+            links[link.group(1).casefold()] = Link(number, link.group(2))
         elif line.startswith("## "):
             sections.append(Section(line, number))
         elif sections:
@@ -215,19 +215,24 @@ def expected_links(names: list[str]) -> dict[str, str]:
 
 
 def check_links(links: dict[str, Link], expected: dict[str, str]) -> list[str]:
-    """Return the missing, wrong and unused link definitions."""
+    """Return the missing, wrong and unused link definitions.
+
+    The keys of links are case-folded. A section matches a definition
+    whatever the case of either label, as in CommonMark; URLs must match
+    exactly, since tag names are case-sensitive.
+    """
     problems = []
-    for label, url in expected.items():
-        if label not in links:
-            problems.append(f"missing link definition [{label}]: {url}")
-        elif links[label].url != url:
-            problems.append(
-                f"{links[label].line}: link [{label}] should be {url}"
-            )
+    for name, url in expected.items():
+        link = links.get(name.casefold())
+        if link is None:
+            problems.append(f"missing link definition [{name}]: {url}")
+        elif link.url != url:
+            problems.append(f"{link.line}: link [{name}] should be {url}")
+    wanted = {name.casefold() for name in expected}
     problems.extend(
-        f"{link.line}: link [{label}] has no section"
-        for label, link in links.items()
-        if label not in expected
+        f"{link.line}: link [{name}] has no section"
+        for name, link in links.items()
+        if name not in wanted
     )
     return problems
 

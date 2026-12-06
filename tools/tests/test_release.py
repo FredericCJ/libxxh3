@@ -1014,6 +1014,16 @@ def test_roll_changelog() -> None:
     )
 
 
+def test_roll_changelog_whatever_the_case_of_the_link() -> None:
+    # check_changelog accepts [Unreleased]: as well as [unreleased]:.
+    text = changelog([("1.0.0", "2026-01-01")], UNRELEASED)
+    upper = text.replace("[unreleased]:", "[Unreleased]:")
+    assert upper != text
+    assert release.roll_changelog(upper, "1.1.0", "2026-02-01") == (
+        release.roll_changelog(text, "1.1.0", "2026-02-01")
+    )
+
+
 def test_roll_changelog_errors() -> None:
     with pytest.raises(release.ReleaseError) as error:
         release.roll_changelog(changelog(), "1.0.0", "2026-01-01")

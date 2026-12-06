@@ -216,15 +216,25 @@ def test_repeated_version_is_rejected() -> None:
     )
 
 
-def test_uppercase_prerelease_label_is_reported() -> None:
-    # Link labels are compared in lower case, version labels are not.
+def test_labels_match_whatever_their_case() -> None:
+    # As in CommonMark: [1.0.0-RC.1] uses the definition [1.0.0-rc.1].
     text = changelog([("1.0.0-RC.1", "2026-01-01")])
+    assert check_changelog.check(text, None) == []
+    lower = text.replace("[1.0.0-RC.1]:", "[1.0.0-rc.1]:")
+    assert lower != text
+    assert check_changelog.check(lower, None) == []
+
+
+def test_link_urls_keep_their_case() -> None:
+    # Tag names are case-sensitive: v1.0.0-rc.1 is not v1.0.0-RC.1.
+    text = changelog([("1.0.0-RC.1", "2026-01-01")]).replace(
+        "tag/v1.0.0-RC.1", "tag/v1.0.0-rc.1"
+    )
     assert check_changelog.check(text, None) == [
         (
-            "missing link definition [1.0.0-RC.1]: "
+            "14: link [1.0.0-RC.1] should be "
             f"{REPOSITORY}/releases/tag/v1.0.0-RC.1"
-        ),
-        "14: link [1.0.0-rc.1] has no section",
+        )
     ]
 
 

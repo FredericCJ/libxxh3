@@ -316,7 +316,7 @@ def roll_changelog(text: str, version: str, date: str) -> str:
         r"^\[unreleased\]: \S+$",
         f"[unreleased]: {REPOSITORY}/compare/v{version}...HEAD\n{link}",
         text,
-        flags=re.MULTILINE,
+        flags=re.MULTILINE | re.IGNORECASE,
     )
     if count != 1:
         raise ReleaseError("the [unreleased] link is missing")
