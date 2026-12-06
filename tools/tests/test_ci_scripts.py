@@ -533,3 +533,60 @@ def test_run_job_reproducible_needs_the_archives_to_compare(
         "no build/packages/libxxh3-1.2.3-linux-riscv64.tar.gz to compare with"
         in done.stderr
     )
+
+
+# docker as run_local.sh calls it: the image exists, and a container
+# starts only if the mount point of the build tree exists in the read-only
+# sources, as with the real Docker.
+FAKE_DOCKER = """\
+import os
+import sys
+
+arguments = sys.argv[1:]
+if arguments[:2] == ["image", "inspect"]:
+    sys.exit(0)
+volumes = [
+    arguments[index + 1]
+    for index, argument in enumerate(arguments)
+    if argument == "--volume"
+]
+sources = next(v.split(":")[0] for v in volumes if v.endswith(":/src:ro"))
+build = next(v.split(":")[0] for v in volumes if v.endswith(":/src/build"))
+if not os.path.isdir(os.path.join(sources, "build")):
+    print('error mounting "' + build + '" to rootfs at "/src/build": '
+          "read-only file system", file=sys.stderr)
+    sys.exit(125)
+print("ran", arguments[-1])
+"""
+
+
+def test_run_local_takes_a_build_directory_outside_the_sources(
+    tmp_path: pathlib.Path,
+) -> None:
+    """-b works in a fresh checkout, which has no build/ directory."""
+    repo = create_repo(
+        tmp_path / "repo",
+        {
+            f"ci/{name}": (ROOT / "ci" / name).read_text(encoding="utf-8")
+            for name in (
+                "run_local.sh",
+                "docker/Dockerfile",
+                "apt-snapshot.txt",
+                "install_deps.sh",
+                "install_sde.sh",
+            )
+        },
+    )
+    docker = write_program(tmp_path / "bin" / "docker", FAKE_DOCKER)
+    build = tmp_path / "elsewhere"
+    assert not (repo.path / "build").exists()
+    done = run(
+        ["sh", "ci/run_local.sh", "-b", str(build), "style"],
+        env={"PATH": f"{docker.parent}{os.pathsep}{os.environ['PATH']}"},
+        cwd=repo.path,
+    )
+    assert (done.returncode, done.stderr) == (0, "")
+    assert done.stdout == (
+        "=== style\nran style\nrun_local: all jobs passed\n"
+    )
+    assert build.is_dir()

@@ -60,6 +60,10 @@ if ! docker image inspect "${image}" >/dev/null 2>&1; then
         "${root}/ci"
 fi
 mkdir -p "${build}"
+# The build tree is mounted at /src/build, inside the read-only mount of
+# the sources, where Docker cannot create the mount point. Create it in
+# the sources, as build/, which git ignores.
+mkdir -p "${root}/build"
 # A worktree's .git file names a directory inside the main repository's
 # .git, so git needs that directory at the same path in the container.
 common="$(git -C "${root}" rev-parse --path-format=absolute --git-common-dir)"
