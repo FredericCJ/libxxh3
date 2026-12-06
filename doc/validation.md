@@ -53,6 +53,15 @@ library to select the most preferred kernel that the processor supports. For
 example, it must select AVX2 on an emulated processor without AVX-512, and the
 scalar kernel on RV64 without the V extension.
 
+## Checks of the checks
+
+The static checks of the sources are tested too. Each gate of the CI
+(compiler warnings, clang-format, the BARR-C:2018 checker, clang-tidy,
+cppcheck with the MISRA addon, Doxygen and the commit message checker) must
+reject a fixture with seeded faults, with exactly the expected diagnostics,
+and accept a compliant twin. The "Gate tests" section of
+[CI/CD](ci_cd.md) lists them.
+
 ## Limits
 
 - No RISC-V hardware is used: the RVV kernel is validated under QEMU only.

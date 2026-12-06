@@ -45,6 +45,13 @@ container provides all of them, together with the emulators; see
    Run the emulated jobs too when you change a kernel or the CPU query, for
    example `ci/run_local.sh aarch64-gcc riscv64-clang x86-avx512-skx`.
 
+A change to the configuration of a check (compiler warnings, `.clang-tidy`,
+`.clang-format`, the cppcheck suppressions, `doc/Doxyfile.in` or a checker in
+`tools/`) must keep the gate tests of `test/gates/` passing. The `lint` and
+`docs` jobs run them; locally, `ctest --preset lint-gates` and
+`ctest --preset docs-gates` do. Change a fixture's `.expect` file only when the
+check is meant to report something different.
+
 If a change cannot follow a guideline, do not suppress the warning silently.
 Propose a deviation in `doc/compliance/deviations.md`, stating the reason,
 the risks and the mitigation. Name its identifier wherever the suppression

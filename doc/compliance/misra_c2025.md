@@ -45,6 +45,13 @@ the reference for the exact wording.
 | RT | Run-time testing: golden vectors, kernel oracle, API contract, libxxhash differential test, AddressSanitizer, UndefinedBehaviorSanitizer, Valgrind, line coverage of at least 95 % | `test/` | CI test jobs |
 | RV | Review of every change against this plan | pull-request template | Every pull request |
 
+The tools of CC, CP, CT and ST are themselves tested in CI. Each one must
+report the faults seeded into a fixture of `test/gates/`, with exactly the
+expected diagnostics, and nothing on a compliant twin; for CP, the fixture
+breaks Rules 15.5, 15.6 and 17.8. These gate tests show that each tool runs
+with its configuration; they do not qualify the tool (see the "Gate tests"
+section of `doc/ci_cd.md`).
+
 Run-time testing covers:
 - x86-64, natively and under QEMU (SSE2 and AVX2 CPU models) and Intel SDE
   (AVX-512 CPU models);

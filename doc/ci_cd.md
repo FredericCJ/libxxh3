@@ -44,7 +44,7 @@ documentation and release pipelines:
 | Conformance | x86-64 | Conventional Commits and the SSH signature of every new commit (`tools/check_commits.py --signatures`); clang-format; BARR-C:2018 rules (`tools/check_style.py`); changelog format |
 | Tooling | x86-64 | Shell scripts, workflows, Dockerfile, CMake files and Python tools (see "Tooling checks" below) |
 | Dockerfile | x86-64 runner | BuildKit checks of `ci/docker/Dockerfile` (`docker build --check`) |
-| Static analysis | x86-64 | clang-tidy, and cppcheck with the MISRA addon, on x86-64, AArch64 and RV64 builds |
+| Static analysis | x86-64 | clang-tidy, and cppcheck with the MISRA addon, on x86-64, AArch64 and RV64 builds; the gate tests of the analysis tools (see "Gate tests" below) |
 | `gcc-release`, `clang-release` | x86-64 | Release builds and all tests with each compiler |
 | `limb` | x86-64 | The 32-bit limb multiplication that replaces `unsigned _BitInt(128)` |
 | `scalar-gcc`, `scalar-clang` | x86-64 | SIMD disabled, `-pedantic-errors`: the strictly conforming C23 subset |
@@ -60,7 +60,7 @@ documentation and release pipelines:
 | `aarch64-gcc`, `aarch64-clang` | x86-64 | QEMU: NEON alone, then SVE2 with vector lengths of 128, 256, 384, 512 and 2048 bits |
 | `riscv64-clang`, `riscv64-gcc` | x86-64 | QEMU: without the V extension, then RVV with VLEN 128, 256, 512 and 1024 |
 | arm64 jobs | arm64 | Native AArch64: release builds with both compilers, sanitizers and the differential test |
-| Documentation | x86-64 | Doxygen with warnings as errors; the HTML is kept as an artifact |
+| Documentation | x86-64 | Doxygen with warnings as errors, and its gate test; the HTML is kept as an artifact |
 | Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is checked: exported symbols, and the example built against the installed CMake package and pkg-config file |
 | Benchmark | x86-64 | On pushes to `main` only, informational |
 | CI result | x86-64 | Aggregates the required jobs |
@@ -106,6 +106,47 @@ Two zizmor findings are accepted:
 
 The container images are not yet pinned by digest. That comes with
 reproducible builds, together with zizmor's pedantic persona.
+
+### Gate tests
+
+A gate that reports nothing on the sources may be working, or may have
+stopped checking: a tool missing from the image, a check turned off by a
+configuration change, a file filter that no longer matches. The gate tests
+tell the two apart. Each gate checks a fixture into which known faults are
+seeded and must reject it with exactly the expected diagnostics. It must
+also accept a compliant twin with none.
+
+| Gate | Job | Tool, run as its job runs it | Seeded faults in `test/gates/` |
+| --- | --- | --- | --- |
+| `format` | Static analysis | `clang-format --dry-run -Werror` | `format_faults.c`: pointer spacing, brace placement, a space before a semicolon |
+| `style` | Static analysis | `tools/check_style.py` | `style_faults.c`: a cast without a comment, `continue`, a tab |
+| `warnings` | Static analysis | The compiler, with the options and warnings of the library | `warning_faults.c`: a cast that drops `const`, a signed value added to an unsigned one, a function without a prototype |
+| `tidy` | Static analysis | clang-tidy, with `.clang-tidy` and the options of the library | `tidy_faults.c`: a name in the wrong case, the same operand on both sides of `&&`, a loop body without braces |
+| `misra` | Static analysis | cppcheck with the MISRA addon, through `tools/run_cppcheck.py`, together with the library sources and `caller_main.c` | `misra_faults.c`: MISRA C:2012 Rules 15.5, 15.6 and 17.8 |
+| `docs` | Documentation | Doxygen, with the Doxyfile of the build | `doc_faults.h`: an undocumented parameter, a description of a parameter that does not exist, an undocumented function |
+| `commit` | Static analysis | `tools/check_commits.py`, as the commit-msg hook runs it | `commit_faults.txt`: unknown type and scope, a final period, no blank line after the header, a malformed breaking-change footer |
+
+The compliant twin is `compliant.h` and `compliant.c`, a module made from
+`doc/templates/`, with `caller_main.c` and `compliant_commit.txt`. Every gate
+that applies to a file runs on it.
+
+The expected diagnostics are listed in `FIXTURE.expect`, one per line:
+`ID @ TEXT` for a diagnostic about the line that contains TEXT, or `ID`
+alone for one about the whole file, like a commit message problem.
+`tools/check_gates.py GATE FIXTURE` runs one gate and compares. A missing
+diagnostic means that a check stopped working; an unexpected one means that
+the tool or the fixture changed. Either fails the test.
+
+The CMake cache variable `XXH3_GATES` lists the gates to register as tests
+with the label `gate`. The `lint` preset tests every gate but `docs`, and
+the `docs` preset tests `docs`. Their test presets, `lint-gates` and
+`docs-gates`, are the last step of the `ci-lint` and `ci-docs` workflows.
+Configuration fails when the tool of a chosen gate is missing.
+
+The checks of the sources leave the fixtures out: the `style` job, the
+pre-commit hook, `tools/check_style.py` without arguments and Doxygen's
+input. `.gitattributes` allows the tab that `style_faults.c` seeds into its
+indentation.
 
 ## Documentation workflow
 

@@ -56,6 +56,7 @@ Some useful presets:
 | `asan-gcc`, `asan-clang` | AddressSanitizer and UndefinedBehaviorSanitizer |
 | `coverage` | Coverage instrumentation; the `coverage-report` build preset writes the HTML report to `build/coverage/coverage/` |
 | `docs` | HTML documentation in `build/docs/doc/html/`, with the `docs-html` build preset |
+| `lint` | The analysis database of the lint job. With `docs`, its test preset (`lint-gates`, `docs-gates`) runs the gate tests of `test/gates/` |
 | `bench` | Benchmarks; the `bench-run` build preset prints the throughput table |
 | `x86-avx512-skx` | AVX-512 under Intel SDE (`sde64` on `PATH`) |
 | `aarch64-gcc`, `riscv64-clang` | Cross builds that run under QEMU. The test presets select the emulated CPU, for example `ctest --preset aarch64-gcc-sve256` |
