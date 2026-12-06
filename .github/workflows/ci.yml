@@ -8,7 +8,8 @@
 # Continuous integration: conformance, static analysis, tests on every
 # supported architecture and instruction set, documentation and release
 # packages. Each job runs ci/run_job.sh in an Ubuntu 26.04 container, as
-# ci/run_local.sh does on a workstation. The release workflow calls this
+# ci/run_local.sh does on a workstation; the Dockerfile check runs on the
+# runner, which has Docker. The release workflow calls this
 # workflow and publishes the packages and documentation that it built.
 # See doc/ci_cd.md.
 name: CI
@@ -66,6 +67,44 @@ jobs:
           python3 tools/check_commits.py --signatures "${range}"
       - name: Check layout, BARR-C rules and changelog
         run: ci/run_job.sh style
+
+  tooling:
+    name: Tooling
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        run: ci/install_deps.sh base
+      - name: Lint and test the scripts, workflows, Dockerfile and CMake files
+        env:
+          # Lets zizmor run its online audits (impostor commits, known
+          # vulnerable actions) with this job's read-only token.
+          GH_TOKEN: ${{ github.token }}
+        run: ci/run_job.sh tooling
+
+  dockerfile:
+    name: Dockerfile
+    # BuildKit's checks need a Docker daemon, which the runner provides.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: BuildKit checks of the development image
+        run: ci/run_job.sh dockerfile
 
   lint:
     name: Static analysis
@@ -285,7 +324,7 @@ jobs:
   ci-ok:
     name: CI result
     if: always()
-    needs: [conformance, lint, test, arm64, docs, package]
+    needs: [conformance, tooling, dockerfile, lint, test, arm64, docs, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -294,6 +333,10 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "Results: ${RESULTS}"
+          if [ -z "${RESULTS}" ]; then
+              echo "::error::no job result was reported"
+              exit 1
+          fi
           for result in ${RESULTS}; do
               if [ "${result}" != "success" ]; then
                   echo "::error::a required job ended with ${result}"

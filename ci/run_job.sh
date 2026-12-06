@@ -13,6 +13,11 @@
 # JOB is the name of a CMake workflow preset without its "ci-" prefix
 # (cmake --list-presets=workflow lists them), or one of:
 #   style          clang-format, BARR-C:2018 checker and changelog check
+#   tooling        linters and tests of the tooling: shell scripts
+#                  (shellcheck, shfmt), workflows (actionlint, zizmor),
+#                  Dockerfile (hadolint), CMake files (gersemi) and
+#                  Python (ruff, mypy --strict, pytest)
+#   dockerfile     BuildKit checks of ci/docker/Dockerfile (needs Docker)
 #   lint           clang-tidy and cppcheck with MISRA C, for x86-64,
 #                  AArch64 and RV64
 #   package-ARCH   release archive for ARCH (x86_64, aarch64 or riscv64),
@@ -31,6 +36,74 @@ style()
         | xargs clang-format --dry-run -Werror
     python3 tools/check_style.py
     python3 tools/check_changelog.py
+}
+
+# Print the tracked shell scripts: the files whose first line is a POSIX sh
+# or bash interpreter line, whatever their name.
+shell_scripts()
+{
+    git ls-files | while IFS= read -r file; do
+        case "$(head -n 1 "${file}")" in
+            '#!/bin/sh' | '#!/usr/bin/env sh' | \
+                '#!/bin/bash' | '#!/usr/bin/env bash')
+                printf '%s\n' "${file}"
+                ;;
+            *) ;;
+        esac
+    done
+}
+
+tooling()
+{
+    # The pinned linters (ci/tools.lock) and the locked Python environment
+    # (tools/uv.lock) live in the build tree, which persists between local
+    # runs; the sources may be mounted read-only.
+    tools="$(pwd)/build/tooling"
+    ci/install_tools.sh "${tools}"
+    PATH="${tools}/bin:${PATH}"
+    UV_CACHE_DIR="${tools}/uv-cache"
+    UV_PROJECT_ENVIRONMENT="${tools}/venv"
+    UV_PYTHON_DOWNLOADS="never"
+    RUFF_CACHE_DIR="${tools}/ruff-cache"
+    MYPY_CACHE_DIR="${tools}/mypy-cache"
+    PYTHONDONTWRITEBYTECODE=1
+    export PATH UV_CACHE_DIR UV_PROJECT_ENVIRONMENT UV_PYTHON_DOWNLOADS \
+        RUFF_CACHE_DIR MYPY_CACHE_DIR PYTHONDONTWRITEBYTECODE
+    uv sync --locked --project tools --quiet
+    PATH="${UV_PROJECT_ENVIRONMENT}/bin:${PATH}"
+
+    scripts="$(shell_scripts)"
+    if [ -z "${scripts}" ]; then
+        echo "tooling: no shell script found" >&2
+        exit 1
+    fi
+    echo "tooling: shell scripts"
+    printf '%s\n' "${scripts}" | sed 's/^/    /'
+    # shellcheck disable=SC2086 # one argument per script
+    shellcheck ${scripts}
+    # shellcheck disable=SC2086 # one argument per script
+    shfmt --diff ${scripts}
+    echo "tooling: workflows"
+    actionlint
+    zizmor --quiet .github
+    echo "tooling: Dockerfile"
+    hadolint ci/docker/Dockerfile
+    echo "tooling: CMake files"
+    git ls-files -- CMakeLists.txt '*/CMakeLists.txt' '*.cmake' \
+        | xargs gersemi --check --no-cache
+    echo "tooling: Python"
+    (
+        cd tools
+        ruff check --no-fix .
+        ruff format --check .
+        mypy
+        pytest -q -p no:cacheprovider
+    )
+}
+
+dockerfile()
+{
+    docker build --check -f ci/docker/Dockerfile ci
 }
 
 lint()
@@ -71,6 +144,12 @@ fi
 case "$1" in
     style)
         style
+        ;;
+    tooling)
+        tooling
+        ;;
+    dockerfile)
+        dockerfile
         ;;
     lint)
         lint

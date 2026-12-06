@@ -12,9 +12,10 @@
 # Usage: ci/run_local.sh [-i IMAGE] [-b BUILD_DIR] JOB...
 #
 # JOB is a job of ci/run_job.sh: a CMake workflow preset without its
-# "ci-" prefix (cmake --list-presets=workflow lists them), style, lint or
-# package-ARCH. "all" runs style, lint, the x86-64 and RV64 packages and
-# every workflow that an x86-64 host can run.
+# "ci-" prefix (cmake --list-presets=workflow lists them), style, tooling,
+# dockerfile, lint or package-ARCH. "all" runs style, tooling, dockerfile,
+# lint, the x86-64 and RV64 packages and every workflow that an x86-64
+# host can run. The dockerfile job runs on the host, which has Docker.
 #
 # The image is built from ci/docker/Dockerfile when it is missing. The
 # sources are mounted read-only; build trees go to BUILD_DIR (default:
@@ -59,6 +60,10 @@ common="$(git -C "${root}" rev-parse --path-format=absolute --git-common-dir)"
 run()
 {
     echo "=== ${1}"
+    if [ "${1}" = "dockerfile" ]; then
+        "${root}/ci/run_job.sh" dockerfile
+        return
+    fi
     docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp \
         --volume "${root}:/src:ro" --volume "${build}:/src/build" \
         --volume "${common}:${common}:ro" \
@@ -68,7 +73,8 @@ run()
 failed=""
 for job in "$@"; do
     if [ "${job}" = "all" ]; then
-        jobs="style lint package-x86_64 package-riscv64 ${workflows}"
+        jobs="style tooling dockerfile lint package-x86_64 package-riscv64 \
+${workflows}"
     else
         jobs="${job}"
     fi
