@@ -10,6 +10,7 @@ xxHash:
 | Documentation | `ci.yml` job `docs` (gate), then `.github/workflows/docs.yml` (publication) | `docs.yml` runs after a successful CI run on a push to `main`, after a successful release, or manually on `main` |
 | Release | `.github/workflows/release.yml` | Push of a version tag `vX.Y.Z` or `vX.Y.Z-rc.N` |
 | Upstream | `.github/workflows/upstream.yml` | Every Monday, or manually; it does not gate changes |
+| Metrics | `.github/workflows/metrics.yml` | The first day of each month, or manually; it does not gate changes |
 
 ## Principles
 
@@ -228,6 +229,18 @@ repository. `ci/docs_site.sh`, with the pinned GitHub CLI:
 
 Every page shows its full version, which Doxygen writes in the page header.
 GitHub Pages limits a site to 1 GB, about 30 versions of 35 MB each.
+
+## Metrics workflow
+
+`metrics.yml` measures the delivery process over a window: by default the
+previous calendar month, or the dates given when it is started by hand. It
+reads pull requests, CI runs and their jobs, bug reports and releases, with
+read-only permissions, through `ci/delivery_metrics.sh` and the pinned
+GitHub CLI; `tools/delivery_metrics.py` computes the measures. The report
+goes to the job summary, and the report with its data to the
+`delivery-metrics` artifact. The workflow commits nothing and gates
+nothing. [Delivery metrics](metrics.md) defines each measure and its
+reporting rules.
 
 ## Release workflow
 

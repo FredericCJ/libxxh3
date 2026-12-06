@@ -387,3 +387,44 @@ def test_the_site_publishes_what_ci_and_the_releases_built() -> None:
         if step.get("with", {}).get("name") == "docs-html"
     ]
     assert docs_html["retention-days"] == 90
+
+
+def test_the_metrics_only_read_and_report() -> None:
+    """metrics.yml reads the repository; it commits and gates nothing."""
+    path = ROOT / ".github" / "workflows" / "metrics.yml"
+    workflow = load(path)
+    document: Any = workflow
+    triggers = document[True]
+    assert triggers["schedule"] == [{"cron": "17 6 1 * *"}]
+    assert set(triggers["workflow_dispatch"]["inputs"]) == {"since", "until"}
+    assert workflow["concurrency"] == {
+        "group": "metrics",
+        "cancel-in-progress": False,
+    }
+    [job] = workflow["jobs"].values()
+    assert job["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "pull-requests": "read",
+        "issues": "read",
+    }
+    text = path.read_text(encoding="utf-8")
+    assert "write" not in re.sub(r"#.*", "", text)
+    runs = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "ci/delivery_metrics.sh" in runs
+    for forbidden in (
+        "${{",
+        "GITHUB_ENV",
+        "GITHUB_PATH",
+        "git push",
+        "git commit",
+    ):
+        assert forbidden not in runs, forbidden
+    [measure] = [
+        s for s in job["steps"] if "delivery_metrics" in s.get("run", "")
+    ]
+    assert measure["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "SINCE": "${{ inputs.since }}",
+        "UNTIL": "${{ inputs.until }}",
+    }

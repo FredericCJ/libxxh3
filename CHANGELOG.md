@@ -62,6 +62,12 @@ shared library together with the layout of the public types, among them
   CI built and tested, and the archives that the releases published,
   after checking their digests and attestations; it no longer rebuilds
   it.
+- A monthly workflow measures the delivery process: branch age, the time
+  from a pull request ready for review to its first CI result and to its
+  passing final gate, CI run durations and job failures, and the defects
+  that escaped into a release. `doc/metrics.md` defines each measure, with
+  its population and its reporting rules, and gives the baseline of the
+  1.1.0 iteration.
 - `doc/compliance/vulnerability_classes.md` maps every vulnerability class
   of ISO/IEC 24772-1:2024 to the checks of the library, the host programs
   and the tooling, with its open finding. The SEI CERT C matrix records

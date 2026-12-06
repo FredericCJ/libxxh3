@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# Measure delivery over one window: feedback time, CI friction and escaped
+# errors (doc/metrics.md). The workflow only reads the repository, and
+# reports in the job summary and an artifact: it commits nothing and gates
+# nothing.
+name: Metrics
+
+on:
+  schedule:
+    # The previous calendar month, on the first day of the next one.
+    - cron: "17 6 1 * *"
+  workflow_dispatch:
+    inputs:
+      since:
+        description: First day, YYYY-MM-DD (empty for the previous month)
+        required: false
+        default: ""
+      until:
+        description: Day after the last one, YYYY-MM-DD
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One measurement at a time; a newer request waits for the running one.
+concurrency:
+  group: metrics
+  cancel-in-progress: false
+
+jobs:
+  metrics:
+    name: Delivery metrics
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+    timeout-minutes: 20
+    permissions:
+      contents: read # the releases
+      actions: read # the CI runs and their jobs
+      pull-requests: read # the pull requests and their commits
+      issues: read # the bug reports and the pull request timelines
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        run: ci/install_deps.sh --snapshot base
+      - name: Install the pinned GitHub CLI
+        run: ci/install_tools.sh --lock ci/gh.lock "${RUNNER_TEMP}/tools"
+      # The dates reach the script through the environment, and
+      # tools/delivery_metrics.py checks them.
+      - name: Measure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ inputs.since }}
+          UNTIL: ${{ inputs.until }}
+        run: |
+          PATH="${RUNNER_TEMP}/tools/bin:${PATH}"
+          set -- --repository "${GITHUB_REPOSITORY}"
+          if [ -n "${SINCE}${UNTIL}" ]; then
+              set -- "$@" --since "${SINCE}" --until "${UNTIL}"
+          fi
+          ci/delivery_metrics.sh "$@" "${RUNNER_TEMP}/metrics"
+          cat "${RUNNER_TEMP}/metrics/report.md" >> "${GITHUB_STEP_SUMMARY}"
+      - name: Keep the report and the data that it comes from
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: delivery-metrics
+          path: ${{ runner.temp }}/metrics
+          if-no-files-found: error
+          retention-days: 90

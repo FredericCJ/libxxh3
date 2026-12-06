@@ -59,8 +59,9 @@ both canonical forms and checks them against known values.
   CI checks it against the latest release.
 - [CI/CD](ci_cd.md), [reproducible builds](reproducibility.md),
   [branching and releases](branching_and_release.md),
-  [signing keys](signing_keys.md) and
-  [local testing](local_testing.md).
+  [signing keys](signing_keys.md),
+  [local testing](local_testing.md) and
+  [delivery metrics](metrics.md).
 - [Abbreviations](abbreviations.md).
 - [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and
   [security policy](../SECURITY.md).

@@ -158,7 +158,8 @@ target.
   [ISO/IEC 24772 vulnerability map](doc/compliance/vulnerability_classes.md)
 - [CI/CD](doc/ci_cd.md), [reproducible builds](doc/reproducibility.md),
   [branching and releases](doc/branching_and_release.md),
-  [signing keys](doc/signing_keys.md) and [local testing](doc/local_testing.md)
+  [signing keys](doc/signing_keys.md), [local testing](doc/local_testing.md)
+  and [delivery metrics](doc/metrics.md)
 - [Changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md) and
   [security policy](SECURITY.md)
 
