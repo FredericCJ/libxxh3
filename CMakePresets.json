@@ -171,7 +171,7 @@
         {
             "name": "lint",
             "displayName": "Static analysis database",
-            "description": "Clang debug build of every program, for clang-tidy and cppcheck",
+            "description": "Clang debug build of every program, for clang-tidy and cppcheck, and the gate tests of the analysis",
             "inherits": [
                 "type-debug",
                 "compiler-clang",
@@ -179,7 +179,8 @@
             ],
             "cacheVariables": {
                 "XXH3_REFERENCE_TESTS": "ON",
-                "XXH3_BUILD_BENCHMARKS": "ON"
+                "XXH3_BUILD_BENCHMARKS": "ON",
+                "XXH3_GATES": "format;style;warnings;tidy;misra;commit"
             }
         },
         {
@@ -210,7 +211,7 @@
         {
             "name": "docs",
             "displayName": "Documentation",
-            "description": "HTML documentation with Doxygen",
+            "description": "HTML documentation with Doxygen, and the gate test of the documentation",
             "inherits": [
                 "base"
             ],
@@ -218,7 +219,8 @@
                 "XXH3_BUILD_DOCS": "ON",
                 "XXH3_BUILD_TESTS": "OFF",
                 "XXH3_BUILD_EXAMPLES": "OFF",
-                "XXH3_INSTALL": "OFF"
+                "XXH3_INSTALL": "OFF",
+                "XXH3_GATES": "docs"
             }
         },
         {
@@ -567,6 +569,30 @@
             "inherits": [
                 "test-base"
             ]
+        },
+        {
+            "name": "lint-gates",
+            "configurePreset": "lint",
+            "inherits": [
+                "test-base"
+            ],
+            "filter": {
+                "include": {
+                    "label": "^gate$"
+                }
+            }
+        },
+        {
+            "name": "docs-gates",
+            "configurePreset": "docs",
+            "inherits": [
+                "test-base"
+            ],
+            "filter": {
+                "include": {
+                    "label": "^gate$"
+                }
+            }
         },
         {
             "name": "release",
@@ -1455,6 +1481,10 @@
                 {
                     "type": "build",
                     "name": "lint"
+                },
+                {
+                    "type": "test",
+                    "name": "lint-gates"
                 }
             ]
         },
@@ -1468,6 +1498,10 @@
                 {
                     "type": "build",
                     "name": "docs-html"
+                },
+                {
+                    "type": "test",
+                    "name": "docs-gates"
                 }
             ]
         },
