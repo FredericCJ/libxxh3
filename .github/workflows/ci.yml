@@ -139,9 +139,9 @@ jobs:
         include:
           - { job: gcc-release, deps: base gcc }
           - { job: clang-release, deps: base clang }
-          - { job: limb, deps: base gcc }
+          - { job: limb, deps: base gcc clang }
           - { job: scalar-gcc, deps: base gcc }
-          - { job: scalar-clang, deps: base clang }
+          - { job: scalar-clang, deps: base clang gcc }
           - { job: asan-gcc, deps: base gcc }
           - { job: asan-clang, deps: base clang }
           - { job: valgrind, deps: base gcc valgrind }

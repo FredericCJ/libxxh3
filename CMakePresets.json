@@ -83,13 +83,14 @@
         {
             "name": "limb",
             "displayName": "32-bit limb products",
-            "description": "GCC release build that multiplies with 32-bit limbs even when unsigned _BitInt(128) exists",
+            "description": "GCC release build that multiplies with 32-bit limbs even when unsigned _BitInt(128) exists; the C++ consumers use Clang",
             "inherits": [
                 "compiler-gcc",
                 "base"
             ],
             "cacheVariables": {
-                "XXH3_FORCE_LIMB_MULTIPLICATION": "ON"
+                "XXH3_FORCE_LIMB_MULTIPLICATION": "ON",
+                "CMAKE_CXX_COMPILER": "clang++"
             }
         },
         {
@@ -108,14 +109,15 @@
         {
             "name": "scalar-clang",
             "displayName": "Strict ISO C23 (Clang)",
-            "description": "Portable code only: no SIMD kernel, no CPU query, -pedantic-errors",
+            "description": "Portable code only: no SIMD kernel, no CPU query, -pedantic-errors; the C++ consumers use GCC",
             "inherits": [
                 "compiler-clang",
                 "base"
             ],
             "cacheVariables": {
                 "XXH3_ENABLE_SIMD": "OFF",
-                "CMAKE_C_FLAGS": "-pedantic-errors"
+                "CMAKE_C_FLAGS": "-pedantic-errors",
+                "CMAKE_CXX_COMPILER": "g++"
             }
         },
         {
