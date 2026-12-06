@@ -1,0 +1,17 @@
+---
+# C++ consumer code: the checks of the parent configuration, and those of
+# the C++ Core Guidelines, modernize and performance that apply to C++.
+# Diagnostics in headers are limited to C++ code: the C headers that a C++
+# file includes are C interfaces, which the C sources check, and whose C++
+# view the header tests compile with strict warnings (test/cxx). Advice
+# such as "use enum class" or "use using" cannot apply to them.
+# test/cxx/.clang-tidy is identical.
+InheritParentConfig: true
+Checks: >
+  cppcoreguidelines-*,
+  -cppcoreguidelines-avoid-magic-numbers,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  performance-*
+HeaderFilterRegex: '.*/(test|example)/cxx/.*'
+...

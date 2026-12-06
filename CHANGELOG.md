@@ -21,8 +21,9 @@ shared library together with the layout of `xxh3_stream_t`.
   Their declarations have C linkage, and C++ sees `xxh3_u64_t` and
   `xxh3_u32_t` as `std::uint64_t` and `std::uint32_t`, with the same ABI
   as the C types. The CMake package requires C++17 of C++ consumers, and a
-  project that enables C++ alone can link it. A header read by a compiler
-  older than C++17 stops with an error.
+  project that enables C++ alone can link it. A C++ example is in
+  `example/cxx/`. A header read by a compiler older than C++17 stops with
+  an error.
 
 ### Changed
 

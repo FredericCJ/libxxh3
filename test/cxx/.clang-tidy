@@ -5,6 +5,7 @@
 # file includes are C interfaces, which the C sources check, and whose C++
 # view the header tests compile with strict warnings (test/cxx). Advice
 # such as "use enum class" or "use using" cannot apply to them.
+# example/cxx/.clang-tidy is identical.
 InheritParentConfig: true
 Checks: >
   cppcoreguidelines-*,

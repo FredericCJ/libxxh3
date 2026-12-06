@@ -1,4 +1,4 @@
-# libxxh3 usage example
+# libxxh3 usage examples
 
 `example_main.c` hashes the five ASCII octets of `hello`:
 
@@ -59,3 +59,27 @@ selection, for example
 
 The compiler must support ISO C23 (GCC 15, Clang 21 or later): the public
 headers use `_BitInt`, `bool`, `[[nodiscard]]` and `static_assert`.
+
+## From C++
+
+`cxx/example_main.cpp` does the same in C++17, and turns a failed status
+into an exception. In the libxxh3 tree, it is the `example.cxx` test of a
+build with `XXH3_BUILD_CXX` on (the default). Against an installed library,
+`cxx/` is a project that enables C++ only, with the same
+`XXH3_EXAMPLE_LINK` choices:
+
+```sh
+cmake -S cxx -B build-cxx -DCMAKE_PREFIX_PATH=/path/to/prefix
+cmake --build build-cxx
+ctest --test-dir build-cxx
+```
+
+With pkg-config:
+
+```sh
+c++ -std=c++17 cxx/example_main.cpp $(pkg-config --cflags --libs libxxh3) \
+    -o example-cxx
+```
+
+The package asks CMake for C++17 or later. The headers are tested with
+G++ 15 and Clang++ 21, in C++17, 20, 23 and 26.

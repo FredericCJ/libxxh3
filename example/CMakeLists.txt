@@ -45,3 +45,8 @@ endif()
 
 add_test(NAME example COMMAND xxh3_example)
 set_tests_properties(example PROPERTIES LABELS example)
+
+# The C++ example, when the libxxh3 build enables C++.
+if(DEFINED libxxh3_SOURCE_DIR AND xxh3_cxx_consumers)
+    add_subdirectory(cxx)
+endif()

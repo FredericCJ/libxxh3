@@ -268,8 +268,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, runner: ubuntu-24.04, deps: base gcc }
-          - { arch: aarch64, runner: ubuntu-24.04-arm, deps: base gcc }
+          - { arch: x86_64, runner: ubuntu-24.04, deps: base gcc clang }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, deps: base gcc clang }
           - { arch: riscv64, runner: ubuntu-24.04, deps: base clang riscv64 }
     steps:
       - name: Install git

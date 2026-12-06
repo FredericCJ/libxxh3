@@ -146,6 +146,10 @@ package()
     if [ "${arch}" = "riscv64" ]; then
         XXH3_TOOLCHAIN_FILE="$(pwd)/cmake/toolchains/riscv64-linux-gnu-clang.cmake"
         export XXH3_TOOLCHAIN_FILE
+    else
+        # GCC built the library; consumers built by both compilers.
+        XXH3_CXX_COMPILERS="g++ clang++"
+        export XXH3_CXX_COMPILERS
     fi
     ci/check_package.sh "build/unpacked-${arch}"/libxxh3-*-linux-"${arch}"
 }
