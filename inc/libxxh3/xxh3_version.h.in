@@ -21,6 +21,11 @@
 #define LIBXXH3_XXH3_VERSION_H
 
 /**
+ * @addtogroup xxh3_version_info
+ * @{
+ */
+
+/**
  * @name Library version
  * @brief Semantic Versioning 2.0.0 components of this header.
  * @{
@@ -40,6 +45,8 @@
  * Release tags, package names and the documentation use the same text.
  */
 #define XXH3_VERSION_STRING "@XXH3_VERSION@"
+/** @} */
+
 /** @} */
 
 #endif /* LIBXXH3_XXH3_VERSION_H */

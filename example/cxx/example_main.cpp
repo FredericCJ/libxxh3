@@ -93,6 +93,7 @@ void require (xxh3_status_t status, char const * p_call)
  */
 digests_t hash_in_one_call ()
 {
+    // [one_shot]
     xxh3_u64_t     hash64  = 0U;
     xxh3_hash128_t hash128 = {};
     digests_t      digests = {};
@@ -105,6 +106,7 @@ digests_t hash_in_one_call ()
             "xxh3_canonical64_from_hash");
     require(xxh3_canonical128_from_hash(hash128, &digests.form128),
             "xxh3_canonical128_from_hash");
+    // [one_shot]
 
     return digests;
 }

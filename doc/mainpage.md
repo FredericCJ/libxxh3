@@ -24,6 +24,11 @@ implementation, xxHash 0.8.3.
 | @ref xxh3_backend.h | The kernel that runs, and the kernels compiled in |
 | @ref xxh3_version.h | Version macros, generated from the version source; included by xxh3.h |
 
+The @ref xxh3_api page gives the contract that every function follows:
+pointers, failures, memory, lifetime, concurrency and versions. Its groups
+gather the functions by task, each with an example that the tests build and
+run.
+
 Include the headers as `#include <libxxh3/xxh3.h>`. With CMake, link the
 target `libxxh3::xxh3` (or `libxxh3::xxh3_static`, `libxxh3::xxh3_shared`)
 after `find_package(libxxh3 1 REQUIRED)`. With pkg-config, use the module

@@ -137,6 +137,7 @@ static void print_octets (char const *        p_label,
 static bool hash_in_one_call (xxh3_canonical64_t *  p_form64,
                               xxh3_canonical128_t * p_form128)
 {
+    /* [one_shot] */
     xxh3_u64_t     hash64  = 0U;
     xxh3_hash128_t hash128 = { 0U, 0U };
     xxh3_status_t  status  = xxh3_hash64(g_message, sizeof(g_message), &hash64);
@@ -157,6 +158,7 @@ static bool hash_in_one_call (xxh3_canonical64_t *  p_form64,
     {
         (void)printf("one-shot hashing failed: %s\n", xxh3_status_name(status));
     }
+    /* [one_shot] */
 
     return (XXH3_STATUS_OK == status);
 }
@@ -172,6 +174,7 @@ static bool hash_in_one_call (xxh3_canonical64_t *  p_form64,
 static bool hash_in_pieces (xxh3_canonical64_t *  p_form64,
                             xxh3_canonical128_t * p_form128)
 {
+    /* [stream] */
     xxh3_stream_t  stream;
     xxh3_u64_t     hash64  = 0U;
     xxh3_hash128_t hash128 = { 0U, 0U };
@@ -207,6 +210,7 @@ static bool hash_in_pieces (xxh3_canonical64_t *  p_form64,
     {
         (void)printf("streaming failed: %s\n", xxh3_status_name(status));
     }
+    /* [stream] */
 
     return (XXH3_STATUS_OK == status);
 }

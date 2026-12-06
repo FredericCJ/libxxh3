@@ -25,7 +25,10 @@
  * Every function validates its arguments and reports the outcome through
  * #xxh3_status_t. Output objects are written only on success. The library
  * has no global mutable state and never allocates memory, so every function
- * is reentrant and may be called concurrently from several threads.
+ * is reentrant. Calls may run concurrently from several threads when no
+ * object that one of them writes is used by another: in particular, a
+ * stream must not be initialized or updated while another call uses it
+ * (see @ref xxh3_api).
  *
  * Lengths count octets. One octet is stored in each #xxh3_byte_t object;
  * when CHAR_BIT exceeds 8, only the eight low-order bits of each object
@@ -61,6 +64,44 @@
 extern "C"
 {
 #endif
+
+/**
+ * @defgroup xxh3_api Public interface
+ * @brief The functions, types and macros of libxxh3, for C and C++
+ *        consumers.
+ *
+ * @details Every function follows the same contract:
+ * - **Pointers.** A NULL pointer argument is reported as
+ *   #XXH3_STATUS_NULL_POINTER, except input data of length 0, which may
+ *   be NULL.
+ * - **Failure.** A failed call writes nothing: its output objects, and the
+ *   stream that it would modify, keep their contents. test/api_main.c
+ *   checks each failing call with sentinel values.
+ * - **Memory.** Nothing is allocated. No state is kept between calls,
+ *   except in the stream objects that the caller owns.
+ * - **Lifetime.** A stream initialized with a custom secret borrows that
+ *   secret: it must stay readable and unchanged while the stream, or a
+ *   copy of it, is in use. Every other pointer is used only during the
+ *   call.
+ * - **Concurrency.** Calls on different objects may run concurrently.
+ *   Several digests may read one stream at once, but a stream must not be
+ *   initialized or updated while another call uses it.
+ * - **Versions.** The functions added after 1.0.0 give the version that
+ *   added them (`Since`). Each minor version exports its functions in a
+ *   node of its own in the version script, src/libxxh3.map.
+ *
+ * C++ consumers include the same headers. From example/cxx/example_main.cpp,
+ * which the tests build and run:
+ * @snippet cxx/example_main.cpp one_shot
+ */
+
+/**
+ * @defgroup xxh3_types Types and sizes
+ * @ingroup xxh3_api
+ * @brief The integer, hash, canonical form, secret and status types, and
+ *        the sizes that the XXH3 specification fixes.
+ * @{
+ */
 
 /**
  * @name Algorithm sizes
@@ -149,6 +190,19 @@ typedef struct
 {
     xxh3_byte_t bytes[XXH3_DEFAULT_SECRET_SIZE]; /**< Secret octets. */
 } xxh3_secret_t;
+
+/** @} */
+
+/**
+ * @defgroup xxh3_hashing One-shot hashing
+ * @ingroup xxh3_api
+ * @brief Hash a whole buffer in one call: with the default parameters, a
+ *        seed, a custom secret, or a secret and a seed.
+ *
+ * @details From example/example_main.c, which the tests build and run:
+ * @snippet example_main.c one_shot
+ * @{
+ */
 
 /**
  * @brief Compute the default XXH3-64 hash of a buffer.
@@ -340,6 +394,16 @@ typedef struct
 [[nodiscard]] xxh3_status_t xxh3_derive_secret (xxh3_u64_t      seed,
                                                 xxh3_secret_t * p_secret);
 
+/** @} */
+
+/**
+ * @defgroup xxh3_canonical Canonical forms
+ * @ingroup xxh3_api
+ * @brief Convert hashes to and from their big-endian octet form, the form
+ *        to store or transmit, which does not depend on the processor.
+ * @{
+ */
+
 /**
  * @brief Convert a 64-bit hash to its canonical big-endian form.
  *
@@ -390,6 +454,16 @@ typedef struct
 [[nodiscard]] xxh3_status_t xxh3_canonical128_to_hash (
     xxh3_canonical128_t const * p_canonical, xxh3_hash128_t * p_hash);
 
+/** @} */
+
+/**
+ * @defgroup xxh3_version_info Status and version
+ * @ingroup xxh3_api
+ * @brief Describe a status code, and tell the version of the headers and of
+ *        the linked library apart.
+ * @{
+ */
+
 /**
  * @brief Describe a status code.
  *
@@ -423,6 +497,8 @@ typedef struct
  * @since 1.1.0
  */
 [[nodiscard]] char const * xxh3_version_string (void);
+
+/** @} */
 
 #ifdef __cplusplus
 }

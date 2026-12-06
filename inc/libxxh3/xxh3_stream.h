@@ -43,6 +43,17 @@ extern "C"
 #endif
 
 /**
+ * @defgroup xxh3_streaming Streaming
+ * @ingroup xxh3_api
+ * @brief Hash input that arrives in pieces, with the same results as the
+ *        one-shot functions.
+ *
+ * @details From example/example_main.c, which the tests build and run:
+ * @snippet example_main.c stream
+ * @{
+ */
+
+/**
  * @brief State of a streaming hash computation.
  *
  * @details The type is complete so that streams can be stack-allocated.
@@ -171,6 +182,8 @@ typedef struct
  */
 [[nodiscard]] xxh3_status_t xxh3_stream_digest128 (
     xxh3_stream_t const * p_stream, xxh3_hash128_t * p_hash);
+
+/** @} */
 
 #ifdef __cplusplus
 }

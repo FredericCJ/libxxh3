@@ -34,6 +34,14 @@ extern "C"
 {
 #endif
 
+/**
+ * @defgroup xxh3_backends Backends
+ * @ingroup xxh3_api
+ * @brief Tell which instruction-set kernel hashes long inputs. The results
+ *        never depend on it.
+ * @{
+ */
+
 /** @brief Kernels of the long-input algorithm. */
 typedef enum
 {
@@ -73,6 +81,8 @@ typedef enum
  *         "unknown" for an invalid value.
  */
 [[nodiscard]] char const * xxh3_backend_name (xxh3_backend_t backend);
+
+/** @} */
 
 #ifdef __cplusplus
 }

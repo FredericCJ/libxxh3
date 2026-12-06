@@ -56,6 +56,10 @@ shared library together with the layout of the public types, among them
   asset for the release workflow, the tag and the commit, GitHub's own
   attestation of the release, its immutability, and the examples built
   against the published package. SECURITY.md gives the same commands.
+- The API reference groups the functions by task: one-shot hashing,
+  canonical forms, streaming, backends, status and version. A page states
+  the contract that every function follows, and the groups show code from
+  the C and C++ examples, which the tests build and run.
 
 ### Changed
 
@@ -76,6 +80,9 @@ shared library together with the layout of the public types, among them
 
 ### Fixed
 
+- The API documentation said that every function may be called
+  concurrently from several threads. Only calls on different objects may:
+  a stream must not be initialized or updated while another call uses it.
 - The compliance records said that cppcheck checks the essential-type and
   shift rules (MISRA C:2025 Rules 10.1 to 10.8 and 12.2, and the BARR-C
   and CERT C rules that rely on them) everywhere. It analyses no
