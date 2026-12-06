@@ -7,7 +7,7 @@ xxHash:
 | Pipeline | Workflow | Trigger |
 | --- | --- | --- |
 | Testing and build | `.github/workflows/ci.yml` | Push to `main` or `release/**`, pull request, manual, and called by the release |
-| Documentation | `ci.yml` job `docs` (gate), then `.github/workflows/docs.yml` (publication) | `docs.yml` runs after a successful CI run on a push to `main`, or manually |
+| Documentation | `ci.yml` job `docs` (gate), then `.github/workflows/docs.yml` (publication) | `docs.yml` runs after a successful CI run on a push to `main`, after a successful release, or manually on `main` |
 | Release | `.github/workflows/release.yml` | Push of a version tag `vX.Y.Z` or `vX.Y.Z-rc.N` |
 | Upstream | `.github/workflows/upstream.yml` | Every Monday, or manually; it does not gate changes |
 
@@ -120,8 +120,10 @@ commands. They never use the network or the user's git configuration.
 Three zizmor findings are accepted:
 
 - `dangerous-triggers` on the `workflow_run` trigger of `docs.yml`. The job
-  publishes only after a successful CI run of a push to `main` in this
-  repository, and checks out no pull request code.
+  runs only after a successful CI run of a push to `main`, or a successful
+  release, of this repository. It checks out `main`, never the code of the
+  run that started it, writes no environment file, and does not run what it
+  downloads.
 - `self-repository` on the CI call in `release.yml`. A local reusable
   workflow is read from the commit that triggered the run, which is what the
   `$/` form also does. actionlint does not support that form yet.
@@ -189,9 +191,42 @@ whether the next refresh of the pins will pass (see
 ## Documentation workflow
 
 The CI `docs` job builds the HTML documentation on every change. Any Doxygen
-warning fails the job. After a successful CI run on a push to `main`,
-`docs.yml` rebuilds the documentation of that exact commit and deploys it to
-GitHub Pages. Releases also attach the documentation as an archive.
+warning, or any gap between the API reference and the headers, fails the
+job. The job keeps the HTML as the `docs-html` artifact for 90 days, with
+`build-info.json`, the record of its build: commit, version and CI run. The
+record is added after the documentation archive is made, so the archive stays
+reproducible. Releases publish that archive.
+
+`docs.yml` publishes the site. It builds nothing: it promotes what CI and the
+releases built. It starts after a successful CI run of a push to `main`, after
+a successful release, or by hand on `main`, and only for runs of this
+repository. `ci/docs_site.sh`, with the pinned GitHub CLI:
+
+1. reads the tip of `main`, and finds the successful CI run of a push of that
+   commit. If there is none yet, it stops without publishing: the end of that
+   run starts the publication again. An older run never replaces the site of
+   a newer commit;
+2. downloads the `docs-html` artifact of that run, whose `build-info.json`
+   must name the tip;
+3. downloads the documentation archive of each published release, and checks
+   it against the `SHA256SUMS` of the release, against its build provenance
+   attestation (`release.yml` of this repository, for its tag, on a
+   GitHub-hosted runner), and with `tools/check_dist.py`;
+4. assembles the site with `tools/docs_site.py`. The downloads are extracted
+   under the runner's temporary directory and copied, never run: only
+   regular files and directories are accepted, under the root directory of
+   each archive.
+
+| Path | Content |
+| --- | --- |
+| `/` | Redirection to `/stable/`, or to `/dev/` while no release is stable |
+| `/stable/` | The latest release that is not a release candidate |
+| `/dev/` | `main`, as CI built it; `build-info.json` names its commit and run |
+| `/vX.Y.Z/`, `/vX.Y.Z-rc.N/` | Each published release |
+| `/versions.json`, `/versions.html` | Every version, newest first, and the stable one |
+
+Every page shows its full version, which Doxygen writes in the page header.
+GitHub Pages limits a site to 1 GB, about 30 versions of 35 MB each.
 
 ## Release workflow
 

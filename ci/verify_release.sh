@@ -13,7 +13,7 @@
 # DIR must not exist. The script downloads every asset of the release TAG
 # into DIR/assets, then checks, in this order, that:
 # 1. the GitHub CLI is 2.102.0 or later: earlier versions matched
-#    --signer-workflow too loosely (see ci/gh.lock);
+#    --signer-workflow too loosely (ci/check_gh.sh);
 # 2. every asset matches its SHA-256 sum in SHA256SUMS;
 # 3. tools/check_dist.py --release finds the assets of the version, with
 #    the same version everywhere, and an inventory true to the archives;
@@ -63,16 +63,7 @@ say()
 }
 
 # 1. The version of the GitHub CLI.
-minimum="2.102.0"
-cli="$(gh --version | sed -n 's/^gh version \([0-9.]*\).*/\1/p')"
-lowest="$(printf '%s\n%s\n' "${minimum}" "${cli}" | sort -t. -k1,1n -k2,2n \
-    -k3,3n | head -n 1)"
-if [ -z "${cli}" ] || [ "${lowest}" != "${minimum}" ]; then
-    echo "verify_release: gh ${cli:-of unknown version} is older than" \
-        "${minimum}" >&2
-    exit 1
-fi
-say "gh ${cli}"
+sh "${here}/ci/check_gh.sh"
 
 mkdir -p "${dir}/assets"
 gh release download "${tag}" --repo "${repository}" --dir "${dir}/assets"

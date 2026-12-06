@@ -15,6 +15,7 @@ in test_hooks.py.
 """
 
 import hashlib
+import json
 import os
 import pathlib
 import platform
@@ -523,13 +524,25 @@ def test_run_job_docs_writes_the_same_archives_twice(
         "FAKE_PROJECT_NUMBER": "1.2.3-rc.1",
     }
     packages = repo.path / "build" / "packages"
+    head = repo.git("rev-parse", "HEAD").strip()
+    ci = {
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_REPOSITORY": "FredericCJ/libxxh3",
+        "GITHUB_RUN_ID": "77",
+        "GITHUB_RUN_ATTEMPT": "2",
+    }
+    records = []
     digests = []
-    # Two builds at different times, under different umasks.
-    for time, umask in (("1000000000", "022"), ("2000000000", "077")):
+    # Two builds at different times, under different umasks, the second
+    # as CI runs it: its record names the run, but not its archives.
+    for time, umask, extra in (
+        ("1000000000", "022", {}),
+        ("2000000000", "077", ci),
+    ):
         shutil.rmtree(repo.path / "build", ignore_errors=True)
         done = run(
             ["sh", "-c", f"umask {umask} && exec sh ci/run_job.sh docs"],
-            env=env | {"FAKE_TIME": time},
+            env=env | extra | {"FAKE_TIME": time},
             cwd=repo.path,
         )
         assert done.returncode == 0, done.stderr
@@ -542,12 +555,27 @@ def test_run_job_docs_writes_the_same_archives_twice(
         digests.append(
             [hashlib.sha256(a.read_bytes()).digest() for a in archives]
         )
+        record = (
+            repo.path / "build" / "docs" / "doc" / "html" / "build-info.json"
+        )
+        records.append(json.loads(record.read_text(encoding="utf-8")))
+        with tarfile.open(archives[1]) as archive:
+            assert not [n for n in archive.getnames() if "build-info" in n]
         inventory = repo.path / "build" / "inventory-arguments"
         assert inventory.read_text(encoding="utf-8") == (
             "--xml build/docs/doc/xml inc/libxxh3/xxh3.h "
             "inc/libxxh3/xxh3_stream.h build/docs/inc/libxxh3/xxh3_version.h"
         )
     assert digests[0] == digests[1]
+    assert records == [
+        {"commit": head, "version": "1.2.3-rc.1"},
+        {
+            "commit": head,
+            "run": "https://github.com/FredericCJ/libxxh3/actions/runs/77"
+            "/attempts/2",
+            "version": "1.2.3-rc.1",
+        },
+    ]
 
 
 def test_run_job_docs_stops_on_an_incomplete_reference(

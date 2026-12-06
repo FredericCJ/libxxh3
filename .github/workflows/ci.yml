@@ -271,13 +271,15 @@ jobs:
         run: ci/install_deps.sh --snapshot base gcc docs
       - name: Generate the HTML documentation, and archive it with the sources
         run: ci/run_job.sh docs
-      - name: Keep the documentation
+      # docs.yml publishes this artifact for a push to main, also when a
+      # release later rebuilds the site: it must outlive a quiet period.
+      - name: Keep the documentation, with the record of its build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-html
           path: build/docs/doc/html
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
       - name: Keep the documentation and source archives, and the compliance summary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

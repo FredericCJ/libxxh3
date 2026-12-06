@@ -56,6 +56,12 @@ shared library together with the layout of the public types, among them
   asset for the release workflow, the tag and the commit, GitHub's own
   attestation of the release, its immutability, and the examples built
   against the published package. SECURITY.md gives the same commands.
+- The documentation site keeps every release: `/stable/` is the latest
+  release, `/dev/` follows `main`, `/vX.Y.Z/` holds each release, and
+  `versions.json` lists them. The site publishes the documentation that
+  CI built and tested, and the archives that the releases published,
+  after checking their digests and attestations; it no longer rebuilds
+  it.
 - The API reference groups the functions by task: one-shot hashing,
   canonical forms, streaming, backends, status and version. A page states
   the contract that every function follows, and the groups show code from

@@ -5,18 +5,22 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
-# Publish the HTML documentation of main to GitHub Pages, once the CI
-# workflow has passed on the pushed commit. See doc/ci_cd.md.
+# Publish the documentation site to GitHub Pages: the documentation of main,
+# as the CI run of its tip built it, and that of every release, as each
+# release published it. Nothing is built here: ci/docs_site.sh downloads and
+# verifies the builds, then tools/docs_site.py assembles the site. See
+# doc/ci_cd.md.
 name: Docs
 
 on:
   # A workflow_run workflow runs with this repository's privileges. It is
-  # gated below: only a successful CI run of a push to main in this
-  # repository is published, and no pull request code is checked out.
+  # gated below: only successful runs of CI on a push to main, and of the
+  # release workflow on a tag, in this repository, start it. It checks out
+  # main, never the code of the run that started it, and it does not run
+  # what it downloads.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI]
+    workflows: [CI, Release]
     types: [completed]
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -27,40 +31,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build the documentation
+  site:
+    name: Assemble the site
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main') ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       ((github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+         github.event.workflow_run.head_branch == 'main') ||
+        github.event.workflow_run.path == '.github/workflows/release.yml'))
     runs-on: ubuntu-24.04
     container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 20
+    permissions:
+      contents: read # the releases and their assets
+      actions: read # the CI runs of main and their artifacts
+      attestations: read # the attestations of the release documentation
+    outputs:
+      deploy: ${{ steps.site.outputs.deploy }}
     steps:
       - name: Install git
         run: |
           apt-get update -q
           apt-get install -q -y --no-install-recommends ca-certificates git
-      - name: Check out the tested commit
+      - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: main
           persist-credentials: false
       - name: Trust the workspace
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
-        run: ci/install_deps.sh --snapshot base gcc docs
-      - name: Generate the HTML documentation
-        run: ci/run_job.sh docs
+        run: ci/install_deps.sh --snapshot base
+      # No environment file is written: this workflow runs with this
+      # repository's privileges, so the next step sets its own PATH.
+      - name: Install the pinned GitHub CLI
+        run: ci/install_tools.sh --lock ci/gh.lock "${RUNNER_TEMP}/tools"
+      - name: Download, verify and assemble the documentation
+        id: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PATH="${RUNNER_TEMP}/tools/bin:${PATH}"
+          ci/docs_site.sh --repository "${GITHUB_REPOSITORY}" \
+              "${RUNNER_TEMP}/docs"
+          if [ -d "${RUNNER_TEMP}/docs/site" ]; then
+              echo "deploy=true" >> "${GITHUB_OUTPUT}"
+          fi
       - name: Upload the site
+        if: steps.site.outputs.deploy == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: build/docs/doc/html
+          path: ${{ runner.temp }}/docs/site
 
   deploy:
     name: Deploy to GitHub Pages
-    needs: build
+    needs: site
+    if: needs.site.outputs.deploy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

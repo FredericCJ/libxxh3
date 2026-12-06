@@ -203,7 +203,7 @@ def test_the_cli_must_match_identities_exactly(
     assert (done.returncode == 0) is accepted, done.stderr
     if not accepted:
         assert done.stderr == (
-            f"verify_release: gh {version} is older than 2.102.0\n"
+            f"check_gh: gh {version} is older than 2.102.0\n"
         )
         assert calls == [["--version"]]
 

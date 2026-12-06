@@ -257,6 +257,15 @@ docs()
         --output "${stem}-compliance.md" "${version}"
     python3 tools/check_dist.py "${version}" "${stem}-docs-html.tar.gz" \
         "${stem}-src.tar.gz" "${stem}-compliance.md"
+    # The record of this build, for the site (ci/docs_site.sh), in the HTML
+    # that CI keeps but not in its archive, which must stay reproducible.
+    set --
+    if [ -n "${GITHUB_RUN_ID:-}" ]; then
+        set -- --run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
+    fi
+    python3 tools/docs_site.py build-info \
+        --commit "${GITHUB_SHA:-$(git rev-parse HEAD)}" "$@" "${version}" \
+        build/docs/doc/html/build-info.json
 }
 
 # Write the SPDX inventory of the release archives in build/packages/, from

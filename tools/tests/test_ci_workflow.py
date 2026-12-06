@@ -326,3 +326,64 @@ def test_a_release_is_verified_as_a_consumer_would() -> None:
     assert "ci/install_tools.sh --lock ci/gh.lock" in runs
     assert "ci/verify_release.sh" in runs
     assert '--commit "$(git rev-parse HEAD)"' in runs
+
+
+def test_the_site_publishes_what_ci_and_the_releases_built() -> None:
+    """docs.yml builds nothing; it runs only for trusted, successful runs."""
+    workflow = load(ROOT / ".github" / "workflows" / "docs.yml")
+    # YAML 1.1 reads the key "on" as the boolean true.
+    document: Any = workflow
+    triggers = document[True]
+    assert triggers["workflow_run"] == {
+        "workflows": ["CI", "Release"],
+        "types": ["completed"],
+    }
+    assert "workflow_dispatch" in triggers
+    site = workflow["jobs"]["site"]
+    gate = " ".join(site["if"].split())
+    for clause in (
+        (
+            "(github.event_name == 'workflow_dispatch' && "
+            "github.ref == 'refs/heads/main')"
+        ),
+        "github.event.workflow_run.conclusion == 'success'",
+        "github.event.workflow_run.event == 'push'",
+        (
+            "github.event.workflow_run.head_repository.full_name == "
+            "github.repository"
+        ),
+        (
+            "(github.event.workflow_run.path == '.github/workflows/ci.yml' && "
+            "github.event.workflow_run.head_branch == 'main')"
+        ),
+        "github.event.workflow_run.path == '.github/workflows/release.yml'",
+    ):
+        assert clause in gate
+    assert site["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "attestations": "read",
+    }
+    [checkout] = [
+        step
+        for step in site["steps"]
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert checkout["with"] == {"ref": "main", "persist-credentials": False}
+    runs = "\n".join(step.get("run", "") for step in site["steps"])
+    assert "ci/docs_site.sh" in runs
+    assert "cmake" not in runs
+    assert "GITHUB_ENV" not in runs
+    assert "GITHUB_PATH" not in runs
+    deploy = workflow["jobs"]["deploy"]
+    assert deploy["if"] == "needs.site.outputs.deploy == 'true'"
+    assert deploy["permissions"] == {"pages": "write", "id-token": "write"}
+    # The artifact that the site takes from CI outlives a quiet period.
+    [docs_html] = [
+        step["with"]
+        for step in jobs(ROOT / ".github" / "workflows" / "ci.yml")["docs"][
+            "steps"
+        ]
+        if step.get("with", {}).get("name") == "docs-html"
+    ]
+    assert docs_html["retention-days"] == 90
