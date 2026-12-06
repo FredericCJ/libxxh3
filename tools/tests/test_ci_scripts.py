@@ -17,13 +17,14 @@ in test_hooks.py.
 import hashlib
 import os
 import pathlib
+import platform
 import shutil
 import subprocess
 import tarfile
 
 import pytest
 
-from tests.support import Repo, create_repo, version_source
+from tests.support import Repo, create_repo, version_source, write_program
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 USAGE_ERROR = 2
@@ -291,3 +292,72 @@ def test_rejects_an_archive_with_two_candidates(
     done = installer.run()
     assert done.returncode != 0
     assert "expected one 'packed'" in done.stderr
+
+
+FAKE_CMAKE = """\
+import os
+import sys
+
+sys.exit(int(os.environ["FAKE_CMAKE_STATUS"]))
+"""
+FAKE_COLLECT = """\
+import os
+import sys
+
+with open(os.environ["FAKE_COLLECT_LOG"], "a", encoding="utf-8") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
+sys.exit(int(os.environ["FAKE_COLLECT_STATUS"]))
+"""
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def run_job(
+    tmp_path: pathlib.Path, job: str, workflow: int, collect: int
+) -> tuple[subprocess.CompletedProcess[str], pathlib.Path]:
+    """Run ci/run_job.sh JOB with a fake cmake and a fake collector."""
+    script = (ROOT / "ci" / "run_job.sh").read_text(encoding="utf-8")
+    repo = create_repo(
+        tmp_path / "repo",
+        {"ci/run_job.sh": script, "tools/validation_report.py": FAKE_COLLECT},
+    )
+    cmake = write_program(tmp_path / "bin" / "cmake", FAKE_CMAKE)
+    log = tmp_path / "collect.log"
+    done = run(
+        ["sh", "ci/run_job.sh", job],
+        env={
+            "PATH": f"{cmake.parent}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_CMAKE_STATUS": str(workflow),
+            "FAKE_COLLECT_STATUS": str(collect),
+            "FAKE_COLLECT_LOG": str(log),
+            "GITHUB_SHA": COMMIT,
+        },
+        cwd=repo.path,
+    )
+    return done, log
+
+
+@pytest.mark.parametrize(
+    ("workflow", "collect", "expected"),
+    [(0, 0, 0), (8, 0, 8), (0, 1, 1), (8, 1, 8)],
+    ids=["both-pass", "test-fails", "collection-fails", "both-fail"],
+)
+def test_run_job_collects_the_evidence_even_after_a_failure(
+    tmp_path: pathlib.Path, workflow: int, collect: int, expected: int
+) -> None:
+    """A failed test keeps its status; a failed collection fails the job."""
+    done, log = run_job(tmp_path, "gcc-release", workflow, collect)
+    assert done.returncode == expected
+    assert log.read_text(encoding="utf-8") == (
+        "collect --workflow ci-gcc-release --job gcc-release "
+        f"--commit {COMMIT} "
+        f"--output build/validation/gcc-release-{platform.machine()}.json\n"
+    )
+
+
+@pytest.mark.parametrize("job", ["analyzer", "bench", "docs"])
+def test_run_job_collects_nothing_without_the_test_suite(
+    tmp_path: pathlib.Path, job: str
+) -> None:
+    done, log = run_job(tmp_path, job, 0, 1)
+    assert done.returncode == 0
+    assert not log.exists()

@@ -561,7 +561,8 @@
             "name": "test-base",
             "hidden": true,
             "output": {
-                "outputOnFailure": true
+                "outputOnFailure": true,
+                "outputJUnitFile": "junit-${presetName}.xml"
             },
             "execution": {
                 "noTestsAction": "error",

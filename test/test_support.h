@@ -183,6 +183,23 @@ int test_finish (char const * p_program);
 bool test_backend_from_name (char const * p_name, xxh3_backend_t * p_backend);
 
 /**
+ * @brief Count the backends that the library defines.
+ *
+ * @return The number of values of xxh3_backend_t.
+ */
+size_t test_backend_count (void);
+
+/**
+ * @brief Get a backend by its position in the declaration order.
+ *
+ * @param[in] index Position, below test_backend_count().
+ *
+ * @return The backend at @p index, or the scalar backend when @p index is
+ *         out of range.
+ */
+xxh3_backend_t test_backend_at (size_t index);
+
+/**
  * @brief Tell whether the test run requires a backend.
  *
  * @param[in] backend Backend.

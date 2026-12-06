@@ -85,6 +85,14 @@ Some useful presets:
 | RISC-V 64 | `qemu-riscv64` | `max,v=false`, `max,vlen=128/256/512/1024` |
 | s390x, i686 | `qemu-s390x`, `qemu-i386` | Default |
 
+Each test job leaves the evidence of its runs in
+`build/validation/JOB-MACHINE.json`. To render them as one table:
+
+```sh
+python3 tools/validation_report.py render --output validation.md \
+    build/validation/*.json
+```
+
 The cross toolchain files pass `QEMU_CPU` to QEMU through the environment.
 The test presets set it, together with `XXH3_TEST_REQUIRE_BACKENDS`, so that
 a test fails instead of being skipped when the expected kernel does not

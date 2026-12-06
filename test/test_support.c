@@ -205,6 +205,23 @@ int test_finish (char const * p_program)
     return status;
 }
 
+size_t test_backend_count (void)
+{
+    return sizeof(g_backends) / sizeof(g_backends[0U]);
+}
+
+xxh3_backend_t test_backend_at (size_t index)
+{
+    xxh3_backend_t backend = XXH3_BACKEND_SCALAR;
+
+    if (index < test_backend_count())
+    {
+        backend = g_backends[index];
+    }
+
+    return backend;
+}
+
 bool test_backend_from_name (char const * p_name, xxh3_backend_t * p_backend)
 {
     size_t const count   = sizeof(g_backends) / sizeof(g_backends[0U]);

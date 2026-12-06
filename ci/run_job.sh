@@ -11,7 +11,11 @@
 # Usage: ci/run_job.sh JOB
 #
 # JOB is the name of a CMake workflow preset without its "ci-" prefix
-# (cmake --list-presets=workflow lists them), or one of:
+# (cmake --list-presets=workflow lists them), or one of the jobs below.
+# The workflows that run the test suite (all but analyzer, bench and
+# docs) and the package-ARCH jobs then write the evidence of their test
+# runs to build/validation/JOB-MACHINE.json (tools/validation_report.py
+# collect), even when a test fails. The other jobs are:
 #   style          clang-format, BARR-C:2018 checker and changelog check
 #   tooling        linters and tests of the tooling: shell scripts
 #                  (shellcheck, shfmt), workflows (actionlint, zizmor),
@@ -137,11 +141,25 @@ lint()
     done
 }
 
+# Run the workflow preset ci-$1, which runs the test suite, then collect
+# the evidence of its test runs as job $2, even when a test failed, so that
+# the evidence shows the failure.
+tested_workflow()
+{
+    status=0
+    cmake --workflow --preset "ci-$1" || status=$?
+    python3 tools/validation_report.py collect --workflow "ci-$1" \
+        --job "$2" --commit "${GITHUB_SHA:-$(git rev-parse HEAD)}" \
+        --output "build/validation/$2-$(uname -m).json" \
+        || [ "${status}" -ne 0 ] || status=1
+    return "${status}"
+}
+
 package()
 {
     arch="$1"
     rm -f build/packages/libxxh3-*-linux-"${arch}".tar.gz
-    cmake --workflow --preset "ci-release-${arch}"
+    tested_workflow "release-${arch}" "package-${arch}"
     # The name, root directory and version fields carry the full version.
     python3 tools/check_dist.py "$(python3 tools/version_source.py)" \
         build/packages/libxxh3-*-linux-"${arch}".tar.gz
@@ -222,7 +240,11 @@ case "$1" in
     upstream-oracle)
         upstream_oracle
         ;;
-    *)
+    analyzer | bench | docs)
+        # These workflows do not run the test suite.
         cmake --workflow --preset "ci-$1"
+        ;;
+    *)
+        tested_workflow "$1" "$1"
         ;;
 esac

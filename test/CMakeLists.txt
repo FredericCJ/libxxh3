@@ -17,6 +17,8 @@
 #   vector_drift          regenerated vectors equal the committed [reference]
 #   cxx.*                 the headers as C++ consumers see them   [cxx]
 #                         (see cxx/CMakeLists.txt)
+#   evidence              the kernels that the run selects and    [evidence]
+#                         can run, for the validation report
 # Forced-backend tests exit with 77 (skipped) when the processor lacks
 # the backend, unless XXH3_TEST_REQUIRE_BACKENDS lists it.
 
@@ -51,6 +53,10 @@ xxh3_add_test(kernel kernel xxh3_kernel_test)
 
 xxh3_test_program(xxh3_regression_auto regression_main.c xxh3_internal)
 xxh3_add_test(regression.auto vectors xxh3_regression_auto)
+
+# Every test preset runs it, under the processor of its run.
+xxh3_test_program(xxh3_evidence evidence_main.c xxh3_internal)
+xxh3_add_test(evidence evidence xxh3_evidence)
 
 if(TARGET xxh3_shared)
     xxh3_test_program(xxh3_regression_shared regression_main.c xxh3_shared)
@@ -115,3 +121,11 @@ if(XXH3_REFERENCE_TESTS)
     )
     set_tests_properties(vector_drift PROPERTIES LABELS reference)
 endif()
+
+# What configure knows and the tests cannot see, for the validation report
+# (tools/validation_report.py); CTest writes junit-<test preset>.xml.
+include(Xxh3Evidence)
+xxh3_write_build_facts(
+    "${CMAKE_BINARY_DIR}/validation-build.json"
+    ${xxh3_test_backends}
+)
