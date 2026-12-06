@@ -37,9 +37,12 @@ CHANGE_TYPES = (
     "Fixed",
     "Security",
 )
+# A pre-release identifier: a number without leading zeros, or a word
+# that contains a letter or a hyphen (SemVer 2.0.0, item 9).
+PRERELEASE_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
 SEMVER = (
     r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+    rf"(?:-{PRERELEASE_IDENTIFIER}(?:\.{PRERELEASE_IDENTIFIER})*)?"
 )
 RELEASE = re.compile(
     rf"## \[({SEMVER})\] - ([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"
