@@ -409,6 +409,7 @@ def add_origin(repo: Repo, path: pathlib.Path) -> pathlib.Path:
 # A gh that serves a simulated GitHub, kept in the JSON file $FAKE_GITHUB:
 # pull requests by head branch, and CI runs. It logs every call.
 FAKE_GH_PROGRAM = """\
+import hashlib
 import json
 import os
 import pathlib
@@ -420,7 +421,10 @@ state_path = pathlib.Path(os.environ["FAKE_GITHUB"])
 state = json.loads(state_path.read_text(encoding="utf-8"))
 arguments = sys.argv[1:]
 stdin = None
-if "--body-file" in arguments:
+if "--body-file" in arguments or (
+    "--input" in arguments
+    and arguments[arguments.index("--input") + 1] == "-"
+):
     stdin = sys.stdin.read()
 state["calls"].append({"arguments": arguments, "stdin": stdin})
 
@@ -468,10 +472,138 @@ if arguments[:2] == ["pr", "view"]:
     if pr is None:
         refuse(f'no pull requests found for branch "{arguments[2]}"')
     answer(pr)
+RELEASE_FIELDS = ("name", "body", "draft", "prerelease", "make_latest")
+
+
+def not_found():
+    refuse("gh: Not Found (HTTP 404)")
+
+
+def view(release):
+    repo = "/".join(parts[1:3])
+    return {
+        **release,
+        "html_url": f"https://github.example/{repo}/releases/tag/"
+        + release["tag_name"],
+        "upload_url": f"https://uploads.github.com/repos/{repo}/releases/"
+        + str(release["id"])
+        + "/assets{?name,label}",
+    }
+
+
+def release_by_id(number):
+    for release in state["releases"]:
+        if release["id"] == int(number):
+            return release
+    return not_found()
+
+
+def upload(release):
+    if release["immutable"]:
+        refuse("gh: Cannot upload assets to an immutable release (HTTP 422)")
+    name = query["name"][0]
+    if any(asset["name"] == name for asset in release["assets"]):
+        refuse("gh: Validation Failed: already_exists (HTTP 422)")
+    state["uploads"] += 1
+    asset = {"id": 9000 + state["uploads"], "name": name}
+    data = pathlib.Path(input_file).read_bytes()
+    if state["corrupt_uploads"]:
+        data += b"!"
+    asset["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
+    if state["fail_uploads_after"] == state["uploads"] - 1:
+        # An asset that GitHub never marked as uploaded, whatever digest
+        # it reports, is not complete.
+        release["assets"].append({**asset, "state": "starter"})
+        refuse("gh: HTTP 502: the connection was reset during the upload")
+    asset["state"] = "uploaded"
+    release["assets"].append(asset)
+    answer(asset)
+
+
+def tamper(release, name):
+    for asset in release["assets"]:
+        if asset["name"] == name:
+            asset["digest"] = "sha256:" + "0" * 64
+
+
+def publish(release):
+    release["immutable"] = state["immutable_releases"]
+    tamper(release, state["tamper_on_publish"])
+
+
+def releases_api():
+    rest = parts[4:]
+    if url.netloc == "uploads.github.com":
+        upload(release_by_id(rest[0]))
+    if method == "GET" and not rest:
+        page = int(query["page"][0])
+        size = int(query["per_page"][0])
+        chosen = state["releases"][(page - 1) * size : page * size]
+        answer([view(release) for release in chosen])
+    if method == "GET" and rest[0] == "tags":
+        for release in state["releases"]:
+            if release["tag_name"] == rest[1] and not release["draft"]:
+                answer(view(release))
+        not_found()
+    if method == "GET":
+        answer(view(release_by_id(rest[0])))
+    if method == "POST":
+        release = {"id": 100 + len(state["releases"]), "assets": []}
+        release.update(json.loads(stdin), immutable=False)
+        state["releases"].insert(0, release)
+        answer(view(release))
+    if method == "PATCH":
+        release = release_by_id(rest[0])
+        fields = json.loads(stdin)
+        if release["immutable"] and set(fields) - {"name", "body"}:
+            refuse("gh: Cannot change an immutable release (HTTP 422)")
+        if release["draft"] and fields.get("draft") is False:
+            publish(release)
+        elif release["draft"]:
+            tamper(release, state["tamper_on_update"])
+        release.update(fields)
+        answer(view(release))
+    if method == "DELETE" and rest[0] == "assets":
+        for release in state["releases"]:
+            for asset in release["assets"]:
+                if asset["id"] == int(rest[1]):
+                    if release["immutable"]:
+                        refuse("gh: Cannot delete the asset (HTTP 422)")
+                    release["assets"].remove(asset)
+                    save()
+                    sys.exit(0)
+        not_found()
+
+
+def git_api():
+    if parts[4:6] == ["ref", "tags"] and parts[6] in state["tags"]:
+        answer({"object": {"type": "tag", "sha": f"tag-{parts[6]}"}})
+    if parts[4] == "tags" and parts[5].startswith("tag-"):
+        commit = state["tags"][parts[5].removeprefix("tag-")]
+        answer({"object": {"type": "commit", "sha": commit}})
+    not_found()
+
+
 if arguments[0] == "api":
-    url = urllib.parse.urlsplit(arguments[1])
+    method, path, input_file = "GET", None, None
+    rest = arguments[1:]
+    while rest:
+        argument = rest.pop(0)
+        if argument == "--method":
+            method = rest.pop(0)
+        elif argument == "--input":
+            input_file = rest.pop(0)
+        elif argument == "--header":
+            rest.pop(0)
+        else:
+            path = argument
+    url = urllib.parse.urlsplit(path)
     query = urllib.parse.parse_qs(url.query)
-    parts = url.path.split("/")
+    parts = url.path.strip("/").split("/")
+    if parts[3] == "releases":
+        releases_api()
+    if parts[3] == "git":
+        git_api()
     if parts[3:5] == ["actions", "runs"]:
         runs = [
             {
@@ -510,7 +642,22 @@ class FakeGitHub:
     def __init__(self, path: pathlib.Path) -> None:
         """Start with no pull request and no CI run."""
         self.path = path
-        self.save({"prs": {}, "runs": [], "calls": [], "broken": False})
+        self.save(
+            {
+                "prs": {},
+                "runs": [],
+                "calls": [],
+                "broken": False,
+                "releases": [],
+                "tags": {},
+                "uploads": 0,
+                "immutable_releases": False,
+                "fail_uploads_after": None,
+                "corrupt_uploads": False,
+                "tamper_on_publish": None,
+                "tamper_on_update": None,
+            }
+        )
 
     def load(self) -> dict[str, Any]:
         """Return the state."""
@@ -561,6 +708,67 @@ class FakeGitHub:
         state = self.load()
         state["prs"][branch].update(fields)
         self.save(state)
+
+    def configure(self, **fields: object) -> None:
+        """Change the behaviour of the simulated GitHub.
+
+        immutable_releases: whether publishing makes a release immutable.
+        fail_uploads_after: the number of uploads that succeed before one
+        fails, leaving an incomplete asset, or None.
+        corrupt_uploads: whether GitHub receives other bytes than sent.
+        tamper_on_publish: the asset whose content changes when its draft
+        is published, as if somebody replaced it just before, or None.
+        tamper_on_update: the same, when the notes of its draft change.
+        """
+        state = self.load()
+        assert set(fields) <= set(state), fields
+        state.update(fields)
+        self.save(state)
+
+    def tag(self, name: str, commit: str) -> None:
+        """Record an annotated tag that names commit."""
+        state = self.load()
+        state["tags"][name] = commit
+        self.save(state)
+
+    def add_release(
+        self,
+        tag: str,
+        assets: Mapping[str, str],
+        *,
+        draft: bool,
+        prerelease: bool = False,
+    ) -> None:
+        """Record a release, newest first, with assets of given digests."""
+        state = self.load()
+        number = 100 + len(state["releases"])
+        state["releases"].insert(
+            0,
+            {
+                "id": number,
+                "tag_name": tag,
+                "name": f"old title of {tag}",
+                "body": "old notes",
+                "draft": draft,
+                "prerelease": prerelease,
+                "immutable": not draft and state["immutable_releases"],
+                "assets": [
+                    {
+                        "id": number * 10 + index,
+                        "name": name,
+                        "state": "uploaded",
+                        "digest": digest,
+                    }
+                    for index, (name, digest) in enumerate(assets.items())
+                ],
+            },
+        )
+        self.save(state)
+
+    def releases(self) -> list[dict[str, Any]]:
+        """Return every release, newest first."""
+        releases: list[dict[str, Any]] = self.load()["releases"]
+        return releases
 
     def break_down(self) -> None:
         """Make every later gh call fail."""

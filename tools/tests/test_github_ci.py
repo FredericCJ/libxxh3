@@ -105,7 +105,7 @@ def test_gh_failure(github: FakeGitHub) -> None:
     with pytest.raises(github_ci.GitHubError) as error:
         github_ci.ci_problem(COMMIT)
     assert str(error.value) == (
-        "gh api repos/FredericCJ/libxxh3/actions/runs"
+        "gh api GET repos/FredericCJ/libxxh3/actions/runs"
         f"?head_sha={COMMIT}&per_page=100 failed: gh: HTTP 502: Bad Gateway"
     )
 

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# The GitHub CLI of the release workflow, which publishes and verifies the
+# releases, installed by ci/install_tools.sh --lock ci/gh.lock. Each line:
+# NAME VERSION ARCH KIND SHA256 URL. SHA256 is the digest that GitHub
+# records for the release asset; gh_VERSION_checksums.txt gives the same.
+# gh attestation verify needs 2.102.0 or later: earlier versions matched
+# --signer-workflow against the start of the identity only, and before
+# 2.97.0 did not escape the regular-expression characters of the names.
+gh 2.106.1 x86_64 tar.gz 1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_linux_amd64.tar.gz
+gh 2.106.1 aarch64 tar.gz b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024 https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_linux_arm64.tar.gz

@@ -133,8 +133,8 @@ release is published.
 - Versions only increase. A new version must be newer than every release
   tag of its branch, and a release candidate never follows the release of
   its own version.
-- Tags are never moved or deleted. A faulty release is superseded by a new
-  version.
+- Tags are never moved or deleted, and published releases are immutable. A
+  faulty release is superseded by a new version.
 - Repository rulesets protect `v*` tags: only repository administrators can
   create them, and nobody can move or delete them.
 

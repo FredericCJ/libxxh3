@@ -92,6 +92,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install the pinned GitHub CLI
+        run: |
+          ci/install_tools.sh --lock ci/gh.lock "${RUNNER_TEMP}/tools"
+          echo "${RUNNER_TEMP}/tools/bin" >> "${GITHUB_PATH}"
       # The CI run built every archive in the pinned container: the
       # packages, and the documentation and source archives (package-noarch).
       - name: Download the archives
@@ -113,15 +117,18 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*.tar.gz
-      - name: Create the GitHub release
+      # A draft first, published once it holds exactly these assets. A rerun
+      # of a failed run completes the draft; a published release never
+      # changes. See tools/publish_release.py.
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.verify.outputs.version }}
+          TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ needs.verify.outputs.prerelease }}
         run: |
-          set -- --verify-tag --title "libxxh3 ${VERSION}" --notes-file notes.md
+          set -- --repository "${GITHUB_REPOSITORY}" \
+              --commit "$(git rev-parse HEAD)" --notes notes.md
           if [ "${PRERELEASE}" = "true" ]; then
               set -- "$@" --prerelease
           fi
-          gh release create "v${VERSION}" "$@" dist/*
+          python3 tools/publish_release.py "$@" "${TAG}" dist/*

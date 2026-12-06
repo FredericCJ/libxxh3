@@ -230,3 +230,23 @@ def test_release_notes_come_from_the_verified_section() -> None:
     )
     assert assemble["env"]["NOTES"] == "${{ needs.verify.outputs.notes }}"
     assert 'check_changelog.py --notes "${NOTES}"' in assemble["run"]
+
+
+def test_releases_are_published_through_a_checked_draft() -> None:
+    """The publish job uses the pinned gh and tools/publish_release.py."""
+    publish = jobs(ROOT / ".github" / "workflows" / "release.yml")["publish"]
+    runs = [step.get("run", "") for step in publish["steps"]]
+    assert any(
+        'install_tools.sh --lock ci/gh.lock "${RUNNER_TEMP}/tools"' in run
+        for run in runs
+    )
+    assert not any("gh release create" in run for run in runs)
+    [step] = [
+        step
+        for step in publish["steps"]
+        if "publish_release" in step.get("run", "")
+    ]
+    assert (
+        'python3 tools/publish_release.py "$@" "${TAG}" dist/*' in step["run"]
+    )
+    assert step["env"]["TAG"] == "${{ github.ref_name }}"

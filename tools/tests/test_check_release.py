@@ -458,7 +458,7 @@ def test_ci_question_may_fail(
     github.break_down()
     status, stdout, stderr = run(project, "--require-ci", "v1.0.0")
     assert (status, stdout) == (1, "")
-    assert stderr[0].startswith("check_release: gh api repos/")
+    assert stderr[0].startswith("check_release: gh api GET repos/")
     assert stderr[0].endswith("failed: gh: HTTP 502: Bad Gateway")
 
 

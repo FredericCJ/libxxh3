@@ -226,7 +226,21 @@ The tag starts `release.yml`:
 
    Its notes are the changelog section, or the `[Unreleased]` section for a
    release candidate. Versions with a pre-release suffix are marked as
-   pre-releases.
+   pre-releases. A stable version becomes the latest release only when it
+   is above every other stable release, so a patch of an older line does
+   not.
+
+   `tools/publish_release.py` publishes through a draft, with the GitHub CLI
+   pinned in `ci/gh.lock`. It uploads the assets to a draft, which nobody
+   can download, reads the draft back, and publishes it only if it holds
+   exactly the expected assets, by name and SHA-256 digest. Then it reads
+   the published release back. When a run stops half-way, rerunning the
+   failed jobs completes the draft: wrong or incomplete assets are replaced,
+   and nothing is uploaded twice. A rerun after the publication succeeds
+   only if the published assets are exactly the expected ones. The
+   repository makes releases immutable once published: their assets and tag
+   can never change, and the tag name can never be reused. A faulty release
+   is therefore superseded by a new version, never changed.
 
 | Asset | Content |
 | --- | --- |

@@ -37,16 +37,30 @@ class GitHubError(Exception):
     """gh failed, or GitHub answered something unexpected."""
 
 
-def api(path: str) -> Any:
-    """Return the JSON that gh api returns for a REST path."""
+def api(path: str, method: str = "GET", body: object = None) -> Any:
+    """Return the JSON that gh api returns for a REST path.
+
+    body, when given, is sent as JSON. An empty answer, such as that of a
+    deletion, gives None.
+    """
+    command = ["gh", "api", path]
+    if method != "GET":
+        command[2:2] = ["--method", method]
+    if body is not None:
+        command += ["--input", "-"]
     result = subprocess.run(
-        ["gh", "api", path],
+        command,
+        input=None if body is None else json.dumps(body),
         check=False,
         capture_output=True,
         text=True,
     )
     if result.returncode != 0:
-        raise GitHubError(f"gh api {path} failed: {result.stderr.strip()}")
+        raise GitHubError(
+            f"gh api {method} {path} failed: {result.stderr.strip()}"
+        )
+    if not result.stdout.strip():
+        return None
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as error:

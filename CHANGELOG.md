@@ -41,6 +41,9 @@ shared library together with the layout of the public types, among them
 
 ### Changed
 
+- The release workflow publishes through a draft. It publishes the draft
+  only once it holds exactly the expected assets, so a failed publication
+  can be rerun without a new version. Published releases are immutable.
 - A release is now a pull request: CI must pass on the exact release commit
   before it is tagged, and the release workflow checks that again. Release
   candidates add no changelog section; their notes are the changes listed
