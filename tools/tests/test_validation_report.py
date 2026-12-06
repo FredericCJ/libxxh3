@@ -19,6 +19,8 @@ from xml.sax.saxutils import escape
 
 import pytest
 
+import check_dist
+import version_source
 from tests.support import Repo, create_repo
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -342,6 +344,11 @@ def test_renders_one_row_per_run_and_the_kernel_coverage(
     assert lines[4] == (
         "Oracle of the reference tests: xxHash 0.8.3, commit e626a72."
     )
+    # The release checks read the version and commit of this report.
+    version = version_source.parse("1.1.0-rc.1")
+    assert version is not None
+    report = check_dist.Asset(repo.path / "validation.md", "validation")
+    assert check_dist.report_commit(report, version) == COMMIT
     assert (
         "| x86 | x86 | x86_64 | Fake CPU @ 3.0GHz | native "
         "| C GNU 15.2.0, C++ GNU 15.2.0; CMake 4.2.3 | - "

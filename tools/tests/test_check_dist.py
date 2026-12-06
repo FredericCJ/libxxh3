@@ -31,6 +31,11 @@ VERSION = "1.1.0-rc.1"
 TOOL = pathlib.Path(check_dist.__file__)
 MAKE_SBOM = TOOL.with_name("make_sbom.py")
 SBOM = f"libxxh3-{VERSION}.spdx.json"
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+REPORTS = {
+    kind: f"libxxh3-{VERSION}-{kind}.md"
+    for kind in ("compliance", "validation")
+}
 
 
 def header(version: str = VERSION, string: str | None = None) -> str:
@@ -137,6 +142,17 @@ def write_evidence(directory: pathlib.Path) -> list[pathlib.Path]:
     return paths
 
 
+def write_report(
+    directory: pathlib.Path, kind: str, commit: str = COMMIT
+) -> None:
+    """Write the compliance or validation report of VERSION at commit."""
+    (directory / REPORTS[kind]).write_text(
+        f"# {kind.capitalize()} evidence of libxxh3 {VERSION}\n\n"
+        f"Commit `{commit}`, and the rest.\n",
+        encoding="utf-8",
+    )
+
+
 def write_sbom(directory: pathlib.Path, version: str = VERSION) -> None:
     """Write the inventory of the archives of directory."""
     evidence = write_evidence(directory.parent / "evidence")
@@ -176,7 +192,9 @@ def dist(tmp_path: pathlib.Path) -> pathlib.Path:
     source = f"libxxh3-{VERSION}-src.tar.gz"
     write_archive(directory / source, f"libxxh3-{VERSION}", source_members())
     write_sbom(directory)
-    names += [docs, source, SBOM]
+    for kind in REPORTS:
+        write_report(directory, kind)
+    names += [docs, source, SBOM, *REPORTS.values()]
     write_sums(directory, names)
     return directory
 
@@ -222,7 +240,7 @@ def test_command_line(dist: pathlib.Path) -> None:
     assert (result.returncode, result.stdout, result.stderr) == (
         0,
         "",
-        f"check_dist: 7 assets of libxxh3 {VERSION}, 0 problems\n",
+        f"check_dist: 9 assets of libxxh3 {VERSION}, 0 problems\n",
     )
 
 
@@ -246,7 +264,7 @@ def test_command_line_reports_problems(dist: pathlib.Path) -> None:
             f"check_dist: SHA256SUMS: lists {name}, which is not given"
             for name in archives
         ),
-        "check_dist: 7 assets of libxxh3 1.1.0, 12 problems",
+        "check_dist: 9 assets of libxxh3 1.1.0, 16 problems",
     ]
 
 
@@ -272,10 +290,12 @@ def test_one_package_without_release(dist: pathlib.Path) -> None:
     assert check_dist.check(parsed, [path], release=False) == []
     assert check_dist.check(parsed, [path], release=True) == [
         "missing SHA256SUMS",
+        f"missing {REPORTS['compliance']}",
         f"missing libxxh3-{VERSION}-docs-html.tar.gz",
         f"missing {package_name('aarch64')}",
         f"missing {package_name('riscv64')}",
         f"missing libxxh3-{VERSION}-src.tar.gz",
+        f"missing {REPORTS['validation']}",
         f"missing {SBOM}",
     ]
 
@@ -429,13 +449,11 @@ def test_sums_problems(dist: pathlib.Path) -> None:
     sums = dist / "SHA256SUMS"
     lines = sums.read_text(encoding="utf-8").splitlines()
     first_digest, first_name = lines[0].split("  ")
+    second_name = lines[1].split("  ")[1]
     lines[0] = f"{'0' * 64}  {first_name}"
     lines[1] = "not a sum line"
     lines.append(f"{first_digest}  libxxh3-extra.tar.gz")
     sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    second_name = sorted(
-        path.name for path in assets(dist) if path.name != "SHA256SUMS"
-    )[1]
     assert problems(dist) == [
         "SHA256SUMS:2: malformed or repeated line",
         "SHA256SUMS: lists libxxh3-extra.tar.gz, which is not given",
@@ -545,3 +563,63 @@ def test_an_unreadable_inventory(dist: pathlib.Path) -> None:
         [p.name for p in assets(dist) if p.name != "SHA256SUMS"],
     )
     assert problems(dist) == [f"{SBOM}: not a readable inventory"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "text"),
+    [
+        ("compliance", ""),
+        ("compliance", "# Compliance evidence of libxxh3 1.1.0\n\n"),
+        (
+            "validation",
+            f"# Compliance evidence of libxxh3 {VERSION}\n\nCommit `{COMMIT}`",
+        ),
+        ("validation", f"# Validation evidence of libxxh3 {VERSION}\n\n"),
+        (
+            "validation",
+            f"# Validation evidence of libxxh3 {VERSION}\nCommit `{COMMIT}`",
+        ),
+        (
+            "compliance",
+            f"# Compliance evidence of libxxh3 {VERSION}\n\nCommit `abc`",
+        ),
+    ],
+)
+def test_report_problems(dist: pathlib.Path, kind: str, text: str) -> None:
+    (dist / REPORTS[kind]).write_text(text, encoding="utf-8")
+    resum(dist)
+    assert problems(dist) == [
+        (
+            f"{REPORTS[kind]}: not the {kind} report of libxxh3 {VERSION}, "
+            "with its commit"
+        )
+    ]
+
+
+def test_reports_of_different_commits(dist: pathlib.Path) -> None:
+    other = "f" * 40
+    write_report(dist, "validation", other)
+    resum(dist)
+    names = f"{REPORTS['compliance']} {COMMIT}, {REPORTS['validation']}"
+    assert problems(dist) == [
+        f"the reports name different commits: {names} {other}"
+    ]
+
+
+def test_the_reports_written_by_the_tools(dist: pathlib.Path) -> None:
+    """The reports that the tools write pass the checks."""
+    subprocess.run(
+        [
+            sys.executable,
+            str(TOOL.with_name("compliance_summary.py")),
+            "--commit",
+            COMMIT,
+            "--output",
+            str(dist / REPORTS["compliance"]),
+            VERSION,
+        ],
+        check=True,
+        capture_output=True,
+    )
+    resum(dist)
+    assert problems(dist) == []

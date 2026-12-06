@@ -138,7 +138,8 @@ what did run, and shows it in a validation report.
 5. The Validation job of CI renders the evidence of every test, arm64 and
    package job into one Markdown table, `validation.md`: one row per run,
    then the runs that exercised each kernel. It is shown in the summary of
-   the CI run and kept as the `validation-report` artifact.
+   the CI run and kept as the `package-validation` artifact. A release
+   publishes it as `libxxh3-X.Y.Z-validation.md`.
 
 The evidence is checked, not only shown. The collection fails when a run
 of the test suite has no evidence line, or did not exercise a kernel that

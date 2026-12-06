@@ -16,7 +16,8 @@
 # docs) and the package-ARCH jobs then write the evidence of their test
 # runs to build/validation/JOB-MACHINE.json (tools/validation_report.py
 # collect), even when a test fails. The docs job also writes the release
-# archives of the documentation and of the sources to build/packages/.
+# archives of the documentation and of the sources, and the compliance
+# summary of the release (tools/compliance_summary.py), to build/packages/.
 # Every archive takes its times from the commit (SOURCE_DATE_EPOCH) and is
 # written by tools/repro_archive.py or git archive, so that a rebuild gives
 # the same bytes. The other jobs are:
@@ -241,13 +242,17 @@ docs()
 {
     cmake --workflow --preset ci-docs
     rm -f build/packages/libxxh3-*-docs-html.tar.gz \
-        build/packages/libxxh3-*-src.tar.gz
+        build/packages/libxxh3-*-src.tar.gz \
+        build/packages/libxxh3-*-compliance.md
     docs_archive .
     source_archive build/packages
     version="$(python3 tools/version_source.py)"
-    python3 tools/check_dist.py "${version}" \
-        "build/packages/libxxh3-${version}-docs-html.tar.gz" \
-        "build/packages/libxxh3-${version}-src.tar.gz"
+    stem="build/packages/libxxh3-${version}"
+    python3 tools/compliance_summary.py \
+        --commit "${GITHUB_SHA:-$(git rev-parse HEAD)}" \
+        --output "${stem}-compliance.md" "${version}"
+    python3 tools/check_dist.py "${version}" "${stem}-docs-html.tar.gz" \
+        "${stem}-src.tar.gz" "${stem}-compliance.md"
 }
 
 # Write the SPDX inventory of the release archives in build/packages/, from

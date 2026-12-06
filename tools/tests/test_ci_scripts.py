@@ -478,14 +478,20 @@ for path in (html / "index.html", html):
 
 
 def archive_repo(path: pathlib.Path, version: str) -> Repo:
-    """A repository with run_job.sh, the archive tools and a version."""
+    """A repository with run_job.sh, the release tools and a version."""
+    records = [
+        path.relative_to(ROOT).as_posix()
+        for path in sorted((ROOT / "doc" / "compliance").glob("*.md"))
+    ]
     files = {
         name: (ROOT / name).read_text(encoding="utf-8")
         for name in (
             "ci/run_job.sh",
             "tools/check_dist.py",
+            "tools/compliance_summary.py",
             "tools/repro_archive.py",
             "tools/version_source.py",
+            *records,
         )
     }
     files["cmake/Xxh3Version.cmake"] = version_source(version)
@@ -512,8 +518,9 @@ def test_run_job_docs_writes_the_same_archives_twice(
             cwd=repo.path,
         )
         assert done.returncode == 0, done.stderr
-        archives = sorted(packages.glob("*.tar.gz"))
+        archives = sorted(packages.glob("libxxh3-*"))
         assert [path.name for path in archives] == [
+            "libxxh3-1.2.3-rc.1-compliance.md",
             "libxxh3-1.2.3-rc.1-docs-html.tar.gz",
             "libxxh3-1.2.3-rc.1-src.tar.gz",
         ]

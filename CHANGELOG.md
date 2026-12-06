@@ -44,6 +44,13 @@ shared library together with the layout of the public types, among them
   jQuery and Doxygen scripts of the documentation), and the compilers,
   tools and test oracle that built and tested the release. Its attestation
   binds it to each archive.
+- Each release publishes its compliance summary,
+  `libxxh3-X.Y.Z-compliance.md`: for MISRA C:2025, BARR-C:2018 and SEI
+  CERT C, the status of every guideline and the open findings, which
+  guidelines are checked automatically, by review or both, the MISRA
+  guidelines applied to C23 by analogy, and the deviations. It also
+  publishes the validation report of its CI run,
+  `libxxh3-X.Y.Z-validation.md`.
 
 ### Changed
 

@@ -280,6 +280,7 @@ def test_a_release_attests_its_inventory() -> None:
     ].split() == [
         "dist/*.tar.gz",
         "dist/*.spdx.json",
+        "dist/*.md",
     ]
     assert attest["actions/attest"] == {
         "subject-path": "dist/*.tar.gz",
@@ -287,3 +288,26 @@ def test_a_release_attests_its_inventory() -> None:
             "dist/libxxh3-${{ needs.verify.outputs.version }}.spdx.json"
         ),
     }
+
+
+def test_ci_keeps_the_reports_that_a_release_publishes() -> None:
+    """The release downloads package-*: the reports must be among them."""
+    workflow = jobs(ROOT / ".github" / "workflows" / "ci.yml")
+    uploads = {
+        job: [
+            step["with"]
+            for step in workflow[job]["steps"]
+            if step.get("uses", "").startswith("actions/upload-artifact@")
+        ]
+        for job in ("docs", "validation")
+    }
+    [noarch] = [u for u in uploads["docs"] if u["name"] == "package-noarch"]
+    assert "build/packages/libxxh3-*-compliance.md" in noarch["path"].split()
+    assert uploads["validation"] == [
+        {
+            "name": "package-validation",
+            "path": "libxxh3-*-validation.md",
+            "if-no-files-found": "error",
+            "retention-days": 14,
+        }
+    ]

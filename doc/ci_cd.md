@@ -69,12 +69,12 @@ xxHash:
 | `aarch64-gcc`, `aarch64-clang` | x86-64 | QEMU: NEON alone, then SVE2 with vector lengths of 128, 256, 384, 512 and 2048 bits |
 | `riscv64-clang`, `riscv64-gcc` | x86-64 | QEMU: without the V extension, then RVV with VLEN 128, 256, 512 and 1024 |
 | arm64 jobs | arm64 | Native AArch64: release builds with both compilers, sanitizers and the differential test |
-| Documentation | x86-64 | Doxygen with warnings as errors, and its gate test; the HTML is kept as an artifact. The job also writes the documentation and source archives of a release (`package-noarch`) |
+| Documentation | x86-64 | Doxygen with warnings as errors, and its gate test; the HTML is kept as an artifact. The job also writes the documentation and source archives of a release, and its compliance summary (`tools/compliance_summary.py`; `package-noarch`) |
 | Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is normalized (`tools/repro_archive.py`) and checked: its name, root directory and version fields (`tools/check_dist.py`), exported symbols, and the C and C++ examples built against the installed CMake package and pkg-config file (natively with G++ and Clang++) |
 | Reproducible | x86-64, arm64, x86-64 | Rebuilds the package of each architecture, and on x86-64 the documentation and source archives, on another runner, from a copy of the committed sources at another path, under another umask, time zone and locale. Each archive must be identical to the one of the package or documentation job; diffoscope explains a difference, kept as an artifact. See [reproducible builds](reproducibility.md) |
 | SBOM | x86-64 | The SPDX 2.3 inventory of the archives of the package and documentation jobs (`tools/make_sbom.py`): every file of the sources and packages with its digests, the licenses of what ships, and, without a license claim, what built and tested it: the compilers and CMake from the evidence of each package job, Doxygen, the container image and the xxHash release of the reference tests. The SPDX project's validator (`pyspdxtools`, pinned in `tools/uv.lock`) must accept it, and `tools/check_dist.py` must find it true to the archives. It is kept as `package-sbom`, which the release publishes |
 | ABI | x86-64, arm64, x86-64 | Binary compatibility with the latest stable release, on x86-64 and AArch64 natively and RV64 under QEMU (`ci/check_abi.sh`). `abidiff` compares the two shared libraries, built from source with debug information; an incompatible change fails without a MAJOR version. The release's own API test, regression test and example then run against the new library alone. The `abidiff` report is kept as an artifact. See [compatibility](compatibility.md) |
-| Validation report | x86-64 | Renders the evidence that the test, arm64 and package jobs collected into one table: what ran where, which kernel each run selected and exercised, and the test counts. It fails when a test failed, when the jobs tested different commits, or when a compiled kernel was exercised by no run. The report goes to the run summary and the `validation-report` artifact. See [validation](validation.md) |
+| Validation report | x86-64 | Renders the evidence that the test, arm64 and package jobs collected into one table: what ran where, which kernel each run selected and exercised, and the test counts. It fails when a test failed, when the jobs tested different commits, or when a compiled kernel was exercised by no run. The report goes to the run summary and to the `package-validation` artifact, as `libxxh3-X.Y.Z-validation.md`, which the release publishes. See [validation](validation.md) |
 | Benchmark | x86-64 | On pushes to `main` only, informational |
 | CI result | x86-64 | Aggregates the required jobs |
 
@@ -223,9 +223,10 @@ The tag starts `release.yml`:
    - the documentation and source archives built by CI (`git archive` for
      the sources);
    - their SPDX inventory, built by the SBOM job of CI;
+   - the compliance summary and the validation report of the CI run;
    - `SHA256SUMS`;
-   - build-provenance attestations for every archive and the inventory,
-     and an SPDX attestation that binds the inventory to each archive.
+   - build-provenance attestations for every other asset, and an SPDX
+     attestation that binds the inventory to each archive.
 
    Its notes are the changelog section, or the `[Unreleased]` section for a
    release candidate. Versions with a pre-release suffix are marked as
@@ -253,7 +254,9 @@ The tag starts `release.yml`:
 | `libxxh3-X.Y.Z-docs-html.tar.gz` | HTML documentation |
 | `libxxh3-X.Y.Z-src.tar.gz` | Sources at the tag |
 | `libxxh3-X.Y.Z.spdx.json` | SPDX 2.3 inventory: the files of each archive, the licenses of what ships, and what built and tested it |
-| `SHA256SUMS` | SHA-256 sums of the archives and of the inventory |
+| `libxxh3-X.Y.Z-compliance.md` | Compliance summary: for MISRA C:2025, BARR-C:2018 and SEI CERT C, the status of each guideline, the open findings, which guidelines are checked automatically, by review or both, the MISRA guidelines applied to C23 by analogy, and the deviations |
+| `libxxh3-X.Y.Z-validation.md` | Validation report: every test run of the release's CI run, where it ran, and which kernels it exercised |
+| `SHA256SUMS` | SHA-256 sums of the other assets |
 
 X.Y.Z stands for the full version, such as `1.1.0` or `1.1.0-rc.1`.
 

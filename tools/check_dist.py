@@ -27,10 +27,15 @@ checked according to its name:
   VERSION; it lists each archive given with its SHA-256 digest, and only
   those; for the sources and the packages, its files are exactly the
   regular files of the archive, with their SHA-256 digests;
+- libxxh3-VERSION-compliance.md (tools/compliance_summary.py) and
+  libxxh3-VERSION-validation.md (tools/validation_report.py render): the
+  heading names VERSION and the next paragraph the commit; when both are
+  given, the commit is the same;
 - SHA256SUMS: one line for each other asset given, with its digest.
 Any other name is a problem. With --release, the assets must be exactly
 those of a release: the packages for x86_64, aarch64 and riscv64, the
-documentation, the sources, the inventory and SHA256SUMS.
+documentation, the sources, the inventory, the compliance summary, the
+validation report and SHA256SUMS.
 
 The archives are read, never extracted. Each problem is printed on
 standard error; the exit status is 1 when there is any, and 2 for a
@@ -53,6 +58,9 @@ import version_source
 ARCHITECTURES = ("x86_64", "aarch64", "riscv64")
 SUMS = "SHA256SUMS"
 SBOM_SUFFIX = ".spdx.json"
+# The reports of a release: their kind, and the subject of their heading.
+REPORTS = {"compliance": "Compliance", "validation": "Validation"}
+REPORT_COMMIT = re.compile(r"Commit `([0-9a-f]{40})`")
 ARCHIVE_SUFFIX = ".tar.gz"
 # The installed library directory: lib, lib64 or lib/<multiarch>.
 LIBDIR = r"lib[^/]*(?:/[^/]+)?"
@@ -99,6 +107,9 @@ def asset_names(version: version_source.Version) -> dict[str, Asset]:
         Asset(pathlib.Path(f"{stem}-src{ARCHIVE_SUFFIX}"), "sources")
     )
     assets.append(Asset(pathlib.Path(f"{stem}{SBOM_SUFFIX}"), "sbom"))
+    assets.extend(
+        Asset(pathlib.Path(f"{stem}-{kind}.md"), kind) for kind in REPORTS
+    )
     assets.append(Asset(pathlib.Path(SUMS), "sums"))
     return {asset.path.name: asset for asset in assets}
 
@@ -461,6 +472,41 @@ def check_sbom(
         return [f"{name}: malformed inventory: {error!r}"]
 
 
+def report_commit(asset: Asset, version: version_source.Version) -> str:
+    """Return the commit of a report; raise ValueError if it is not one."""
+    lines = asset.path.read_text(encoding="utf-8").splitlines()
+    heading, blank, paragraph, *_ = [*lines, "", "", ""]
+    expected = f"# {REPORTS[asset.kind]} evidence of libxxh3 {version.text}"
+    commit = REPORT_COMMIT.match(paragraph)
+    if (heading, blank) != (expected, "") or commit is None:
+        raise ValueError(asset.path.name)
+    return commit.group(1)
+
+
+def check_reports(
+    reports: list[Asset], version: version_source.Version
+) -> list[str]:
+    """Return the problems of the compliance and validation reports."""
+    problems = []
+    commits = {}
+    for asset in reports:
+        try:
+            commits[asset.path.name] = report_commit(asset, version)
+        except (OSError, ValueError):
+            problems.append(
+                f"{asset.path.name}: not the {asset.kind} report of "
+                f"libxxh3 {version.text}, with its commit"
+            )
+    if len(set(commits.values())) > 1:
+        problems.append(
+            "the reports name different commits: "
+            + ", ".join(
+                f"{name} {sha}" for name, sha in sorted(commits.items())
+            )
+        )
+    return problems
+
+
 def check(
     version: version_source.Version,
     paths: list[pathlib.Path],
@@ -496,6 +542,8 @@ def check(
             problems.extend(check_sums(asset, others))
         elif asset.kind == "sbom":
             problems.extend(check_sbom(asset, version, archives))
+    reports = [asset for asset in assets if asset.kind in REPORTS]
+    problems.extend(check_reports(reports, version))
     return problems
 
 

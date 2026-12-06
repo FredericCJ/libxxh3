@@ -278,13 +278,14 @@ jobs:
           path: build/docs/doc/html
           if-no-files-found: error
           retention-days: 14
-      - name: Keep the documentation and source archives
+      - name: Keep the documentation and source archives, and the compliance summary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-noarch
           path: |
             build/packages/libxxh3-*-docs-html.tar.gz
             build/packages/libxxh3-*-src.tar.gz
+            build/packages/libxxh3-*-compliance.md
           if-no-files-found: error
           retention-days: 14
 
@@ -503,18 +504,23 @@ jobs:
           merge-multiple: true
       - name: Render the report, which needs every kernel to have run
         run: |
+          version="$(python3 tools/version_source.py)"
+          report="libxxh3-${version}-validation.md"
           status=0
           python3 tools/validation_report.py render --require-every-kernel \
-              --output validation.md evidence/*.json || status=$?
-          if [ -f validation.md ]; then
-              cat validation.md >> "${GITHUB_STEP_SUMMARY}"
+              --output "${report}" evidence/*.json || status=$?
+          if [ -f "${report}" ]; then
+              cat "${report}" >> "${GITHUB_STEP_SUMMARY}"
+              python3 tools/check_dist.py "${version}" "${report}" ||
+                  status=1
           fi
           exit "${status}"
+      # Released with the archives: the release downloads package-*.
       - name: Keep the report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: validation-report
-          path: validation.md
+          name: package-validation
+          path: libxxh3-*-validation.md
           if-no-files-found: error
           retention-days: 14
 

@@ -102,7 +102,8 @@ All other suppressions are inline, and each one names a deviation:
 MISRA C:2025 addresses C90 to C18 (deviation DEV-01). The guidelines below
 meet a C23 construct of the library, and are applied to it by analogy, as
 *Scope* states. For each one, the table says how it is applied, and which
-automatic checks see the C23 construct.
+automatic checks see the C23 construct. `tools/compliance_summary.py`
+lists them in the compliance summary of each release.
 
 | Guideline | C23 construct | Applied as | Automatic checks of the construct |
 | --- | --- | --- | --- |

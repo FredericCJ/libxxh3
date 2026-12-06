@@ -72,7 +72,10 @@ The SPDX inventory, `libxxh3-X.Y.Z.spdx.json`, is not rebuilt: it is a
 function of the archives, of the tool versions that the package jobs
 record and of the commit time, which dates it, and
 `tools/tests/test_make_sbom.py` checks that the same inputs give the same
-bytes.
+bytes. So is the compliance summary, `libxxh3-X.Y.Z-compliance.md`: a
+function of the records in `doc/compliance/` and of the commit. The
+validation report, `libxxh3-X.Y.Z-validation.md`, is not: it records the
+test runs of one CI run, with the processors they ran on.
 
 `tools/repro_archive.py` writes the same canonical form whatever the build
 directory, the umask, the user, the file system and the time of the build:
