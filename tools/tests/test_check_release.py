@@ -1,0 +1,279 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+"""Characterization of tools/check_release.py.
+
+Caller: the verify job of the release workflow, with the pushed tag name
+and GITHUB_OUTPUT set; the later jobs read version and prerelease from it.
+Tags and commits are signed with throwaway keys; origin/* branches are
+plain remote-tracking refs, so nothing is fetched.
+"""
+
+import os
+import pathlib
+
+import pytest
+
+from tests.support import Key, Repo, create_project, header_text, lines
+
+USAGE = "Usage: tools/check_release.py TAG\n"
+
+
+def release(
+    repo: Repo,
+    key: Key | None,
+    tag: str = "v1.0.0",
+    branch: str | None = "main",
+) -> str:
+    """Sign a release commit and tag; publish it on origin/branch."""
+    commit = repo.commit(f"chore(release): {tag[1:]}", key=key)
+    repo.tag(tag, f"libxxh3 {tag[1:]}", key=key)
+    if branch is not None:
+        repo.git("update-ref", f"refs/remotes/origin/{branch}", commit)
+    return commit
+
+
+@pytest.fixture
+def project(tmp_path: pathlib.Path, maintainer: Key) -> Repo:
+    return create_project(tmp_path / "repo", maintainer)
+
+
+def run(
+    repo: Repo, *arguments: str, output: pathlib.Path | None = None
+) -> tuple[int, str, list[str]]:
+    env = dict(os.environ)
+    if output is not None:
+        env["GITHUB_OUTPUT"] = str(output)
+    result = repo.tool("check_release.py", *arguments, env=env)
+    return result.returncode, result.stdout, lines(result.stderr)
+
+
+def test_release_may_be_published(
+    project: Repo, maintainer: Key, tmp_path: pathlib.Path
+) -> None:
+    release(project, maintainer)
+    output = tmp_path / "github_output"
+    output.write_text("earlier=1\n", encoding="utf-8")
+    assert run(project, "v1.0.0", output=output) == (
+        0,
+        "check_release: v1.0.0 may be released\n",
+        [],
+    )
+    assert output.read_text(encoding="utf-8") == (
+        "earlier=1\nversion=1.0.0\nprerelease=false\n"
+    )
+
+
+def test_without_github_output(project: Repo, maintainer: Key) -> None:
+    release(project, maintainer)
+    assert run(project, "v1.0.0")[0] == 0
+
+
+def test_prerelease_on_a_release_branch(
+    tmp_path: pathlib.Path, maintainer: Key
+) -> None:
+    repo = create_project(
+        tmp_path / "repo",
+        maintainer,
+        [("1.1.0-rc.1", "2026-02-01"), ("1.0.0", "2026-01-01")],
+    )
+    release(repo, maintainer, "v1.1.0-rc.1", "release/1.1")
+    output = tmp_path / "github_output"
+    assert run(repo, "v1.1.0-rc.1", output=output) == (
+        0,
+        "check_release: v1.1.0-rc.1 may be released as a pre-release\n",
+        [],
+    )
+    assert output.read_text(encoding="utf-8") == (
+        "version=1.1.0-rc.1\nprerelease=true\n"
+    )
+
+
+@pytest.mark.parametrize("tag", ["1.0.0", "v1.0", "v01.0.0", "V1.0.0", "v"])
+def test_tag_must_be_v_semver(
+    project: Repo, tag: str, tmp_path: pathlib.Path
+) -> None:
+    output = tmp_path / "github_output"
+    assert run(project, tag, output=output) == (
+        1,
+        "",
+        [f"check_release: {tag} is not v<SemVer 2.0.0 version>"],
+    )
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("arguments", [[], ["v1.0.0", "v1.0.1"]])
+def test_usage(project: Repo, arguments: list[str]) -> None:
+    result = project.tool("check_release.py", *arguments)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == USAGE
+
+
+def test_header_must_match(project: Repo, maintainer: Key) -> None:
+    project.write("inc/libxxh3/xxh3.h", header_text(1, 0, 1))
+    release(project, maintainer)
+    assert run(project, "v1.0.0") == (
+        1,
+        "",
+        ["check_release: xxh3.h declares version 1.0.1, the tag 1.0.0"],
+    )
+
+
+def test_header_without_version_macros(project: Repo, maintainer: Key) -> None:
+    project.write("inc/libxxh3/xxh3.h", "/* no version */\n")
+    release(project, maintainer)
+    assert run(project, "v1.0.0") == (
+        1,
+        "",
+        ["check_release: xxh3.h declares version ?.?.?, the tag 1.0.0"],
+    )
+
+
+def test_changelog_must_be_valid_and_list_the_release(
+    project: Repo, maintainer: Key
+) -> None:
+    project.write("inc/libxxh3/xxh3.h", header_text(1, 1, 0))
+    project.write(
+        "CHANGELOG.md",
+        project.read("CHANGELOG.md").replace("# Changelog", "# Changes"),
+    )
+    release(project, maintainer, "v1.1.0")
+    assert run(project, "v1.1.0") == (
+        1,
+        "",
+        [
+            (
+                "check_release: CHANGELOG.md: 1: the first line must be "
+                "'# Changelog'"
+            ),
+            (
+                "check_release: CHANGELOG.md: 1.1.0 is not the latest release "
+                "section"
+            ),
+        ],
+    )
+
+
+def test_lightweight_tag(project: Repo, maintainer: Key) -> None:
+    project.commit("chore(release): 1.0.0", key=maintainer)
+    project.tag("v1.0.0")
+    project.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    assert run(project, "v1.0.0") == (
+        1,
+        "",
+        ["check_release: v1.0.0 is not an annotated tag"],
+    )
+
+
+def test_unsigned_tag(project: Repo, maintainer: Key) -> None:
+    project.commit("chore(release): 1.0.0", key=maintainer)
+    project.tag("v1.0.0", "libxxh3 1.0.0")
+    project.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    status, stdout, stderr = run(project, "v1.0.0")
+    assert (status, stdout) == (1, "")
+    assert (
+        stderr[0] == "check_release: the signature of v1.0.0 does not verify:"
+    )
+    assert len(stderr) > 1
+
+
+def test_tag_signed_by_an_unknown_key(
+    project: Repo, maintainer: Key, stranger: Key
+) -> None:
+    project.commit("chore(release): 1.0.0", key=maintainer)
+    project.tag("v1.0.0", "libxxh3 1.0.0", key=stranger)
+    project.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    status, stdout, stderr = run(project, "v1.0.0")
+    assert (status, stdout) == (1, "")
+    assert (
+        stderr[0] == "check_release: the signature of v1.0.0 does not verify:"
+    )
+    assert not any("of the commit" in line for line in stderr)
+
+
+def test_unsigned_commit(project: Repo, maintainer: Key) -> None:
+    project.commit("chore(release): 1.0.0")
+    project.tag("v1.0.0", "libxxh3 1.0.0", key=maintainer)
+    project.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    status, stdout, stderr = run(project, "v1.0.0")
+    assert (status, stdout) == (1, "")
+    assert stderr[0] == (
+        "check_release: the signature of the commit of v1.0.0 does not verify:"
+    )
+
+
+def test_commit_must_be_on_main_or_its_release_branch(
+    project: Repo, maintainer: Key
+) -> None:
+    release(project, maintainer, branch="release/1.1")
+    project.git("update-ref", "refs/remotes/upstream/main", "HEAD")
+    project.git("update-ref", "refs/heads/main", "HEAD")
+    assert run(project, "v1.0.0") == (
+        1,
+        "",
+        [
+            (
+                "check_release: the commit of v1.0.0 is on neither "
+                "origin/main nor origin/release/1.0"
+            )
+        ],
+    )
+
+
+def test_commit_behind_origin_main_is_accepted(
+    project: Repo, maintainer: Key
+) -> None:
+    release(project, maintainer, branch=None)
+    project.commit("docs: later", key=maintainer)
+    project.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    assert run(project, "v1.0.0")[0] == 0
+
+
+def test_unknown_tag(project: Repo) -> None:
+    status, stdout, stderr = run(project, "v1.0.0")
+    assert (status, stdout) == (1, "")
+    assert stderr[0] == "check_release: v1.0.0 is not an annotated tag"
+    assert (
+        "check_release: the signature of the commit of v1.0.0 does not verify:"
+    ) in stderr
+    assert stderr[-1] == (
+        "check_release: the commit of v1.0.0 is on neither origin/main nor "
+        "origin/release/1.0"
+    )
+
+
+def test_every_problem_is_reported(
+    project: Repo, tmp_path: pathlib.Path
+) -> None:
+    project.write("inc/libxxh3/xxh3.h", header_text(2, 0, 0))
+    project.commit("chore: unsigned")
+    project.tag("v2.0.0")
+    output = tmp_path / "github_output"
+    status, stdout, stderr = run(project, "v2.0.0", output=output)
+    assert (status, stdout) == (1, "")
+    assert stderr[:3] == [
+        "check_release: CHANGELOG.md: 2.0.0 is not the latest release section",
+        "check_release: v2.0.0 is not an annotated tag",
+        (
+            "check_release: the signature of the commit of v2.0.0 does not "
+            "verify:"
+        ),
+    ]
+    assert stderr[-1] == (
+        "check_release: the commit of v2.0.0 is on neither origin/main nor "
+        "origin/release/2.0"
+    )
+    assert not output.exists()
+
+
+def test_runs_in_its_own_repository(
+    project: Repo, maintainer: Key, tmp_path: pathlib.Path
+) -> None:
+    release(project, maintainer)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    result = project.tool("check_release.py", "v1.0.0", cwd=elsewhere)
+    assert result.returncode == 0
