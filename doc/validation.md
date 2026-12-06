@@ -117,8 +117,8 @@ x86-64, AArch64 and RV64 ([compatibility](compatibility.md)):
 
 ## Execution evidence
 
-The tables above say what CI is designed to run. Each test job also
-records what did run.
+The tables above say what CI is designed to run. Each CI run also records
+what did run, and shows it in a validation report.
 
 1. Configure writes `validation-build.json` in the build tree
    (`cmake/Xxh3Evidence.cmake`): the version, the target, the compilers, the
@@ -135,10 +135,17 @@ records what did run.
    test pinned to it passed (`regression.<kernel>`, `reference.<kernel>`),
    or if the kernel was the selected one and `regression.auto` or
    `reference.auto` passed.
+5. The Validation job of CI renders the evidence of every test, arm64 and
+   package job into one Markdown table, `validation.md`: one row per run,
+   then the runs that exercised each kernel. It is shown in the summary of
+   the CI run and kept as the `validation-report` artifact.
 
-The evidence is checked, not only recorded: the collection fails when a
-run of the test suite has no evidence line, or did not exercise a kernel
-that it required.
+The evidence is checked, not only shown. The collection fails when a run
+of the test suite has no evidence line, or did not exercise a kernel that
+it required. The report fails when the jobs tested different commits or
+versions, when a test failed, or when a kernel compiled in some job was
+exercised by no run. So CI cannot pass while one of the kernels went
+untested.
 
 ## Limits
 

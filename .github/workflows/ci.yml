@@ -185,6 +185,15 @@ jobs:
         env:
           JOB: ${{ matrix.job }}
         run: ci/run_job.sh "${JOB}"
+      - name: Keep the evidence of the test runs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-${{ matrix.job }}
+          path: build/validation/
+          # Jobs that run no test suite have none; the others fail without.
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Keep the coverage report
         if: matrix.job == 'coverage'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -230,6 +239,15 @@ jobs:
         env:
           JOB: ${{ matrix.job }}
         run: ci/run_job.sh "${JOB}"
+      - name: Keep the evidence of the test runs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-${{ matrix.job }}-arm64
+          path: build/validation/
+          # Jobs that run no test suite have none; the others fail without.
+          if-no-files-found: ignore
+          retention-days: 14
 
   docs:
     name: Documentation
@@ -292,6 +310,15 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: ci/run_job.sh "package-${ARCH}"
+      - name: Keep the evidence of the test runs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-package-${{ matrix.arch }}
+          path: build/validation/
+          # Jobs that run no test suite have none; the others fail without.
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Keep the package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -344,6 +371,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  validation:
+    name: Validation report
+    needs: [test, arm64, package]
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 10
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: ci/install_deps.sh base
+      - name: Download the evidence of the test runs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: validation-*
+          path: evidence
+          merge-multiple: true
+      - name: Render the report, which needs every kernel to have run
+        run: |
+          status=0
+          python3 tools/validation_report.py render --require-every-kernel \
+              --output validation.md evidence/*.json || status=$?
+          if [ -f validation.md ]; then
+              cat validation.md >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          exit "${status}"
+      - name: Keep the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-report
+          path: validation.md
+          if-no-files-found: error
+          retention-days: 14
+
   bench:
     name: Benchmark
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -369,7 +436,17 @@ jobs:
   ci-ok:
     name: CI result
     if: always()
-    needs: [conformance, tooling, dockerfile, lint, test, arm64, docs, package, abi]
+    needs:
+      - conformance
+      - tooling
+      - dockerfile
+      - lint
+      - test
+      - arm64
+      - docs
+      - package
+      - abi
+      - validation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

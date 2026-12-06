@@ -65,6 +65,7 @@ xxHash:
 | Documentation | x86-64 | Doxygen with warnings as errors, and its gate test; the HTML is kept as an artifact |
 | Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is checked: its name, root directory and version fields (`tools/check_dist.py`), exported symbols, and the C and C++ examples built against the installed CMake package and pkg-config file (natively with G++ and Clang++) |
 | ABI | x86-64, arm64, x86-64 | Binary compatibility with the latest stable release, on x86-64 and AArch64 natively and RV64 under QEMU (`ci/check_abi.sh`). `abidiff` compares the two shared libraries, built from source with debug information; an incompatible change fails without a MAJOR version. The release's own API test, regression test and example then run against the new library alone. The `abidiff` report is kept as an artifact. See [compatibility](compatibility.md) |
+| Validation report | x86-64 | Renders the evidence that the test, arm64 and package jobs collected into one table: what ran where, which kernel each run selected and exercised, and the test counts. It fails when a test failed, when the jobs tested different commits, or when a compiled kernel was exercised by no run. The report goes to the run summary and the `validation-report` artifact. See [validation](validation.md) |
 | Benchmark | x86-64 | On pushes to `main` only, informational |
 | CI result | x86-64 | Aggregates the required jobs |
 
