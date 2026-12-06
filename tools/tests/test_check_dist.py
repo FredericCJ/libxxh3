@@ -14,10 +14,13 @@ contents.
 
 import hashlib
 import io
+import json
 import pathlib
 import subprocess
 import sys
 import tarfile
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -26,6 +29,8 @@ import version_source
 
 VERSION = "1.1.0-rc.1"
 TOOL = pathlib.Path(check_dist.__file__)
+MAKE_SBOM = TOOL.with_name("make_sbom.py")
+SBOM = f"libxxh3-{VERSION}.spdx.json"
 
 
 def header(version: str = VERSION, string: str | None = None) -> str:
@@ -110,6 +115,48 @@ def package_name(architecture: str, version: str = VERSION) -> str:
     return f"libxxh3-{version}-linux-{architecture}.tar.gz"
 
 
+def write_evidence(directory: pathlib.Path) -> list[pathlib.Path]:
+    """Write the build evidence of a package job per architecture."""
+    directory.mkdir(exist_ok=True)
+    paths = []
+    for architecture in check_dist.ARCHITECTURES:
+        path = directory / f"package-{architecture}.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "job": f"package-{architecture}",
+                    "build": {
+                        "compilers": "C GNU 15.2.0, C++ GNU 15.2.0",
+                        "cmake": "4.2.3",
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        paths.append(path)
+    return paths
+
+
+def write_sbom(directory: pathlib.Path, version: str = VERSION) -> None:
+    """Write the inventory of the archives of directory."""
+    evidence = write_evidence(directory.parent / "evidence")
+    subprocess.run(
+        [
+            sys.executable,
+            str(MAKE_SBOM),
+            "--epoch",
+            "1765000000",
+            "--output",
+            str(directory / f"libxxh3-{version}.spdx.json"),
+            *(f"--evidence={path}" for path in evidence),
+            version,
+            *map(str, sorted(directory.glob(f"libxxh3-{version}-*.tar.gz"))),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
 @pytest.fixture
 def dist(tmp_path: pathlib.Path) -> pathlib.Path:
     """The assets of release 1.1.0-rc.1, as the release workflow makes."""
@@ -128,7 +175,8 @@ def dist(tmp_path: pathlib.Path) -> pathlib.Path:
     )
     source = f"libxxh3-{VERSION}-src.tar.gz"
     write_archive(directory / source, f"libxxh3-{VERSION}", source_members())
-    names += [docs, source]
+    write_sbom(directory)
+    names += [docs, source, SBOM]
     write_sums(directory, names)
     return directory
 
@@ -138,7 +186,8 @@ def assets(directory: pathlib.Path) -> list[pathlib.Path]:
 
 
 def resum(directory: pathlib.Path) -> None:
-    """Rewrite SHA256SUMS for the archives of the directory."""
+    """Rewrite the inventory and SHA256SUMS for the archives of directory."""
+    write_sbom(directory)
     write_sums(
         directory,
         [path.name for path in assets(directory) if path.name != "SHA256SUMS"],
@@ -173,7 +222,7 @@ def test_command_line(dist: pathlib.Path) -> None:
     assert (result.returncode, result.stdout, result.stderr) == (
         0,
         "",
-        f"check_dist: 6 assets of libxxh3 {VERSION}, 0 problems\n",
+        f"check_dist: 7 assets of libxxh3 {VERSION}, 0 problems\n",
     )
 
 
@@ -197,7 +246,7 @@ def test_command_line_reports_problems(dist: pathlib.Path) -> None:
             f"check_dist: SHA256SUMS: lists {name}, which is not given"
             for name in archives
         ),
-        "check_dist: 6 assets of libxxh3 1.1.0, 10 problems",
+        "check_dist: 7 assets of libxxh3 1.1.0, 12 problems",
     ]
 
 
@@ -227,6 +276,7 @@ def test_one_package_without_release(dist: pathlib.Path) -> None:
         f"missing {package_name('aarch64')}",
         f"missing {package_name('riscv64')}",
         f"missing libxxh3-{VERSION}-src.tar.gz",
+        f"missing {SBOM}",
     ]
 
 
@@ -241,6 +291,7 @@ def test_package_of_the_numeric_version_is_rejected(
         f"{old}: not an asset of libxxh3 {VERSION}",
         f"missing {package_name('riscv64')}",
         f"SHA256SUMS: lists {package_name('riscv64')}, which is not given",
+        f"{SBOM}: lists {package_name('riscv64')}, which is not given",
     ]
 
 
@@ -405,3 +456,92 @@ def test_unreadable_and_missing_assets(
         f"{package_name('aarch64')}: not found",
         f"{name}: not a readable gzip-compressed tar archive",
     ]
+
+
+Edit = Callable[[dict[str, Any]], None]
+
+
+def drop_package(document: dict[str, Any], label: str) -> None:
+    document["packages"] = [
+        package
+        for package in document["packages"]
+        if package["SPDXID"] != f"SPDXRef-Archive-{label}"
+    ]
+
+
+def set_field(label: str, field: str, value: object) -> Edit:
+    def change(document: dict[str, Any]) -> None:
+        for package in document["packages"]:
+            if package["SPDXID"] == f"SPDXRef-Archive-{label}":
+                package[field] = value
+
+    return change
+
+
+def drop_one_file(document: dict[str, Any]) -> None:
+    for relationship in document["relationships"]:
+        if relationship["spdxElementId"] == "SPDXRef-Archive-sources" and (
+            relationship["relationshipType"] == "CONTAINS"
+        ):
+            document["relationships"].remove(relationship)
+            return
+
+
+def add_package(document: dict[str, Any]) -> None:
+    document["packages"].append(
+        {"SPDXID": "SPDXRef-Extra", "packageFileName": "extra.tar.gz"}
+    )
+
+
+X86 = package_name("x86_64")
+SOURCES = f"libxxh3-{VERSION}-src.tar.gz"
+NOT_OURS = f"{SBOM}: not the SPDX 2.3 inventory of libxxh3-{VERSION}"
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (lambda d: d.update(spdxVersion="SPDX-2.2"), NOT_OURS),
+        (lambda d: d.update(name="libxxh3-1.1.0"), NOT_OURS),
+        (lambda d: d.update(documentNamespace="https://x.example/"), NOT_OURS),
+        (lambda d: drop_package(d, "x86-64"), f"{SBOM}: does not list {X86}"),
+        (
+            set_field("x86-64", "checksums", []),
+            f"{SBOM}: wrong version or digest of {X86}",
+        ),
+        (
+            set_field("x86-64", "versionInfo", "1.1.0"),
+            f"{SBOM}: wrong version or digest of {X86}",
+        ),
+        (
+            drop_one_file,
+            f"{SBOM}: the files of {SOURCES} differ from the archive",
+        ),
+        (add_package, f"{SBOM}: lists extra.tar.gz, which is not given"),
+        (
+            lambda d: d.pop("relationships"),
+            f"{SBOM}: malformed inventory: KeyError('relationships')",
+        ),
+    ],
+)
+def test_inventory_problems(
+    dist: pathlib.Path, change: Edit, expected: str
+) -> None:
+    path = dist / SBOM
+    document = json.loads(path.read_text(encoding="utf-8"))
+    change(document)
+    path.write_text(json.dumps(document), encoding="utf-8")
+    write_sums(
+        dist,
+        [p.name for p in assets(dist) if p.name != "SHA256SUMS"],
+    )
+    assert problems(dist) == [expected]
+
+
+def test_an_unreadable_inventory(dist: pathlib.Path) -> None:
+    (dist / SBOM).write_text("{not JSON", encoding="utf-8")
+    write_sums(
+        dist,
+        [p.name for p in assets(dist) if p.name != "SHA256SUMS"],
+    )
+    assert problems(dist) == [f"{SBOM}: not a readable inventory"]

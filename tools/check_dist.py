@@ -22,10 +22,15 @@ checked according to its name:
   number;
 - libxxh3-VERSION-src.tar.gz, the sources: one root directory,
   libxxh3-VERSION, whose cmake/Xxh3Version.cmake declares VERSION;
+- libxxh3-VERSION.spdx.json, the SPDX 2.3 inventory that
+  tools/make_sbom.py writes: its name, namespace and packages give
+  VERSION; it lists each archive given with its SHA-256 digest, and only
+  those; for the sources and the packages, its files are exactly the
+  regular files of the archive, with their SHA-256 digests;
 - SHA256SUMS: one line for each other asset given, with its digest.
 Any other name is a problem. With --release, the assets must be exactly
 those of a release: the packages for x86_64, aarch64 and riscv64, the
-documentation, the sources and SHA256SUMS.
+documentation, the sources, the inventory and SHA256SUMS.
 
 The archives are read, never extracted. Each problem is printed on
 standard error; the exit status is 1 when there is any, and 2 for a
@@ -35,16 +40,19 @@ usage error.
 import argparse
 import dataclasses
 import hashlib
+import json
 import pathlib
 import re
 import sys
 import tarfile
+from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import version_source
 
 ARCHITECTURES = ("x86_64", "aarch64", "riscv64")
 SUMS = "SHA256SUMS"
+SBOM_SUFFIX = ".spdx.json"
 ARCHIVE_SUFFIX = ".tar.gz"
 # The installed library directory: lib, lib64 or lib/<multiarch>.
 LIBDIR = r"lib[^/]*(?:/[^/]+)?"
@@ -90,6 +98,7 @@ def asset_names(version: version_source.Version) -> dict[str, Asset]:
     assets.append(
         Asset(pathlib.Path(f"{stem}-src{ARCHIVE_SUFFIX}"), "sources")
     )
+    assets.append(Asset(pathlib.Path(f"{stem}{SBOM_SUFFIX}"), "sbom"))
     assets.append(Asset(pathlib.Path(SUMS), "sums"))
     return {asset.path.name: asset for asset in assets}
 
@@ -357,6 +366,101 @@ def check_sums(sums: Asset, archives: list[Asset]) -> list[str]:
     return problems
 
 
+def regular_files(path: pathlib.Path) -> set[tuple[str, str]]:
+    """Return the (./name, SHA-256) of the regular files of an archive."""
+    found = set()
+    with tarfile.open(path, "r:gz") as archive:
+        for info in archive:
+            stream = archive.extractfile(info) if info.isfile() else None
+            if stream is not None:
+                data = hashlib.sha256(stream.read()).hexdigest()
+                found.add((f"./{info.name}", data))
+    return found
+
+
+def sha256_of(element: dict[str, Any]) -> str | None:
+    """Return the SHA-256 checksum of an SPDX package or file, or None."""
+    for checksum in element.get("checksums", []):
+        if checksum["algorithm"] == "SHA256":
+            return str(checksum["checksumValue"])
+    return None
+
+
+def inventoried_files(
+    document: dict[str, Any], package: str
+) -> set[tuple[str, str | None]]:
+    """Return the (name, SHA-256) of the files that a package contains."""
+    contained = {
+        relationship["relatedSpdxElement"]
+        for relationship in document["relationships"]
+        if relationship["spdxElementId"] == package
+        and relationship["relationshipType"] == "CONTAINS"
+    }
+    return {
+        (element["fileName"], sha256_of(element))
+        for element in document.get("files", [])
+        if element["SPDXID"] in contained
+    }
+
+
+def sbom_archive_problems(
+    name: str,
+    document: dict[str, Any],
+    version: version_source.Version,
+    archives: list[Asset],
+) -> list[str]:
+    """Return how the packages of the inventory differ from the archives."""
+    packages = {
+        package["packageFileName"]: package
+        for package in document["packages"]
+        if "packageFileName" in package
+    }
+    problems = [
+        f"{name}: lists {listed}, which is not given"
+        for listed in sorted(set(packages) - {a.path.name for a in archives})
+    ]
+    for asset in archives:
+        package = packages.get(asset.path.name)
+        if package is None:
+            problems.append(f"{name}: does not list {asset.path.name}")
+        elif (package["versionInfo"], sha256_of(package)) != (
+            version.text,
+            digest(asset.path),
+        ):
+            problems.append(
+                f"{name}: wrong version or digest of {asset.path.name}"
+            )
+        elif package["filesAnalyzed"] and inventoried_files(
+            document, package["SPDXID"]
+        ) != regular_files(asset.path):
+            problems.append(
+                f"{name}: the files of {asset.path.name} differ from the "
+                "archive"
+            )
+    return problems
+
+
+def check_sbom(
+    asset: Asset, version: version_source.Version, archives: list[Asset]
+) -> list[str]:
+    """Return the problems of the SPDX inventory of the archives."""
+    name = asset.path.name
+    stem = name.removesuffix(SBOM_SUFFIX)
+    try:
+        document = json.loads(asset.path.read_text(encoding="utf-8"))
+        if (
+            document["spdxVersion"],
+            document["name"],
+            document["documentNamespace"].endswith(f"/v{version.text}/{name}"),
+        ) != ("SPDX-2.3", stem, True):
+            return [f"{name}: not the SPDX 2.3 inventory of {stem}"]
+        return sbom_archive_problems(name, document, version, archives)
+    except (OSError, ValueError, tarfile.TarError):
+        return [f"{name}: not a readable inventory"]
+    except (KeyError, TypeError, AttributeError) as error:
+        return [f"{name}: malformed inventory: {error!r}"]
+
+
 def check(
     version: version_source.Version,
     paths: list[pathlib.Path],
@@ -383,12 +487,15 @@ def check(
             for name in sorted(asset_names(version))
             if name not in given
         )
-    archives = [asset for asset in assets if asset.kind != "sums"]
+    archives = [asset for asset in assets if asset.kind in CHECKS]
     for asset in archives:
         problems.extend(check_archive(asset, version))
+    others = [asset for asset in assets if asset.kind != "sums"]
     for asset in assets:
         if asset.kind == "sums":
-            problems.extend(check_sums(asset, archives))
+            problems.extend(check_sums(asset, others))
+        elif asset.kind == "sbom":
+            problems.extend(check_sbom(asset, version, archives))
     return problems
 
 

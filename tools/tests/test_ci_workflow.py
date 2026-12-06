@@ -250,3 +250,40 @@ def test_releases_are_published_through_a_checked_draft() -> None:
         'python3 tools/publish_release.py "$@" "${TAG}" dist/*' in step["run"]
     )
     assert step["env"]["TAG"] == "${{ github.ref_name }}"
+
+
+def test_ci_inventories_the_archives_that_it_built() -> None:
+    """The SBOM job gates CI and hands the inventory to the release."""
+    workflow = jobs(ROOT / ".github" / "workflows" / "ci.yml")
+    sbom = workflow["sbom"]
+    assert set(sbom["needs"]) == {"package", "docs"}
+    assert "sbom" in workflow[GATE]["needs"]
+    runs = [step.get("run", "") for step in sbom["steps"]]
+    assert "ci/run_job.sh sbom" in runs
+    [upload] = [
+        step
+        for step in sbom["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+    ]
+    assert upload["with"]["name"] == "package-sbom"
+
+
+def test_a_release_attests_its_inventory() -> None:
+    publish = jobs(ROOT / ".github" / "workflows" / "release.yml")["publish"]
+    attest = {
+        step["uses"].partition("@")[0]: step["with"]
+        for step in publish["steps"]
+        if step.get("uses", "").startswith("actions/attest")
+    }
+    assert attest["actions/attest-build-provenance"][
+        "subject-path"
+    ].split() == [
+        "dist/*.tar.gz",
+        "dist/*.spdx.json",
+    ]
+    assert attest["actions/attest"] == {
+        "subject-path": "dist/*.tar.gz",
+        "sbom-path": (
+            "dist/libxxh3-${{ needs.verify.outputs.version }}.spdx.json"
+        ),
+    }

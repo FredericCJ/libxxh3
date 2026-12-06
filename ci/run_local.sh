@@ -13,11 +13,11 @@
 #
 # JOB is a job of ci/run_job.sh: a CMake workflow preset without its
 # "ci-" prefix (cmake --list-presets=workflow lists them), style, tooling,
-# dockerfile, lint, package-ARCH, reproducible-ARCH or abi-ARCH. "all" runs
-# style, tooling, dockerfile, lint, the x86-64 and RV64 packages and ABI
-# checks, every workflow that an x86-64 host can run, then the
-# reproducibility checks of the x86-64 and RV64 archives. The dockerfile
-# job runs on the host, which has Docker.
+# dockerfile, lint, package-ARCH, reproducible-ARCH, abi-ARCH or sbom.
+# "all" runs style, tooling, dockerfile, lint, the x86-64 and RV64
+# packages and ABI checks, every workflow that an x86-64 host can run,
+# then the reproducibility checks of the x86-64 and RV64 archives. The
+# dockerfile job runs on the host, which has Docker.
 #
 # The image is built from ci/docker/Dockerfile when it is missing. Its
 # default name, libxxh3-ci:HASH, derives from the files it is built from

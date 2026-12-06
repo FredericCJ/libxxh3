@@ -97,7 +97,8 @@ jobs:
           ci/install_tools.sh --lock ci/gh.lock "${RUNNER_TEMP}/tools"
           echo "${RUNNER_TEMP}/tools/bin" >> "${GITHUB_PATH}"
       # The CI run built every archive in the pinned container: the
-      # packages, and the documentation and source archives (package-noarch).
+      # packages, the documentation and source archives (package-noarch),
+      # and their SPDX inventory (package-sbom).
       - name: Download the archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -110,13 +111,21 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
           NOTES: ${{ needs.verify.outputs.notes }}
         run: |
-          (cd dist && sha256sum -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+          (cd dist && sha256sum -- *.tar.gz *.spdx.json > SHA256SUMS &&
+              cat SHA256SUMS)
           python3 tools/check_dist.py --release "${VERSION}" dist/*
           python3 tools/check_changelog.py --notes "${NOTES}" > notes.md
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.spdx.json
+      - name: Attest the inventory of each archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
           subject-path: dist/*.tar.gz
+          sbom-path: dist/libxxh3-${{ needs.verify.outputs.version }}.spdx.json
       # A draft first, published once it holds exactly these assets. A rerun
       # of a failed run completes the draft; a published release never
       # changes. See tools/publish_release.py.

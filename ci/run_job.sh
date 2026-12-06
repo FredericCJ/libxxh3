@@ -48,6 +48,11 @@
 #   upstream-oracle
 #                  reference tests against the dev branch of xxHash
 #                  instead of the pinned release (needs the network)
+#   sbom           the SPDX 2.3 inventory of the release archives in
+#                  build/packages/ (tools/make_sbom.py), from the evidence
+#                  of the package jobs in build/validation/; the validator
+#                  of the SPDX project must accept it, and tools/check_dist.py
+#                  must find it true to the archives
 #
 # The GitHub Actions jobs (.github/workflows/ci.yml) and the local runner
 # (ci/run_local.sh) both call this script, so a job runs the same commands
@@ -98,11 +103,11 @@ shell_scripts()
     done
 }
 
-tooling()
+# Put the pinned linters (ci/tools.lock) and the locked Python environment
+# (tools/uv.lock) first on the PATH. They live in the build tree, which
+# persists between local runs; the sources may be mounted read-only.
+python_tools()
 {
-    # The pinned linters (ci/tools.lock) and the locked Python environment
-    # (tools/uv.lock) live in the build tree, which persists between local
-    # runs; the sources may be mounted read-only.
     tools="$(pwd)/build/tooling"
     ci/install_tools.sh "${tools}"
     PATH="${tools}/bin:${PATH}"
@@ -116,7 +121,11 @@ tooling()
         RUFF_CACHE_DIR MYPY_CACHE_DIR PYTHONDONTWRITEBYTECODE
     uv sync --locked --project tools --quiet
     PATH="${UV_PROJECT_ENVIRONMENT}/bin:${PATH}"
+}
 
+tooling()
+{
+    python_tools
     scripts="$(shell_scripts)"
     if [ -z "${scripts}" ]; then
         echo "tooling: no shell script found" >&2
@@ -239,6 +248,33 @@ docs()
     python3 tools/check_dist.py "${version}" \
         "build/packages/libxxh3-${version}-docs-html.tar.gz" \
         "build/packages/libxxh3-${version}-src.tar.gz"
+}
+
+# Write the SPDX inventory of the release archives in build/packages/, from
+# the evidence of the package jobs in build/validation/, then validate it
+# with the SPDX project's tool and check it against the archives.
+sbom()
+{
+    version="$(python3 tools/version_source.py)"
+    stem="build/packages/libxxh3-${version}"
+    set -- "${stem}-src.tar.gz" "${stem}-docs-html.tar.gz"
+    for arch in x86_64 aarch64 riscv64; do
+        set -- "$@" "${stem}-linux-${arch}.tar.gz"
+    done
+    for archive in "$@"; do
+        if [ ! -f "${archive}" ]; then
+            echo "run_job.sh: no ${archive} to inventory" >&2
+            exit 1
+        fi
+    done
+    python_tools
+    # shellcheck disable=SC2046 # one option per evidence file
+    python3 tools/make_sbom.py --epoch "$(git log -1 --format=%ct HEAD)" \
+        --output "${stem}.spdx.json" \
+        $(printf -- '--evidence=%s ' build/validation/package-*.json) \
+        "${version}" "$@"
+    pyspdxtools -i "${stem}.spdx.json"
+    python3 tools/check_dist.py "${version}" "${stem}.spdx.json" "$@"
 }
 
 # Rebuild the release archives of $1, and on x86_64 those of the docs job,
@@ -398,6 +434,9 @@ case "$1" in
         ;;
     upstream-oracle)
         upstream_oracle
+        ;;
+    sbom)
+        sbom
         ;;
     cmake-minimum)
         cmake_minimum

@@ -68,6 +68,12 @@ byte for byte.
 | `libxxh3-X.Y.Z-docs-html.tar.gz` | Doxygen, in `ci/run_job.sh docs` | `tools/repro_archive.py pack` |
 | `libxxh3-X.Y.Z-src.tar.gz` | `git archive`, in `ci/run_job.sh docs` | `git archive` itself: the member times are the commit time, and the gzip header has no time |
 
+The SPDX inventory, `libxxh3-X.Y.Z.spdx.json`, is not rebuilt: it is a
+function of the archives, of the tool versions that the package jobs
+record and of the commit time, which dates it, and
+`tools/tests/test_make_sbom.py` checks that the same inputs give the same
+bytes.
+
 `tools/repro_archive.py` writes the same canonical form whatever the build
 directory, the umask, the user, the file system and the time of the build:
 

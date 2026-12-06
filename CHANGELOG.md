@@ -38,6 +38,12 @@ shared library together with the layout of the public types, among them
   compares. `doc/reproducibility.md` explains how to check a release.
 - CI builds and tests the library with CMake 3.25, the oldest version that
   it accepts.
+- Each release publishes an SPDX 2.3 inventory,
+  `libxxh3-X.Y.Z.spdx.json`: every file of the sources and packages with
+  its digests, the licenses of what ships (MPL-2.0, and MIT for the
+  jQuery and Doxygen scripts of the documentation), and the compilers,
+  tools and test oracle that built and tested the release. Its attestation
+  binds it to each archive.
 
 ### Changed
 

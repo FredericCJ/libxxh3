@@ -37,7 +37,7 @@ A job name is either:
   `package-x86_64`,
   `package-aarch64`, `package-riscv64`, `reproducible-x86_64`,
   `reproducible-aarch64`, `reproducible-riscv64`, `abi-x86_64`,
-  `abi-aarch64`, `abi-riscv64` and `upstream-oracle` (see
+  `abi-aarch64`, `abi-riscv64`, `upstream-oracle` and `sbom` (see
   `ci/run_job.sh`);
 - a CMake workflow preset without its `ci-` prefix.
 
@@ -46,7 +46,11 @@ A job name is either:
 those first: `ci/run_local.sh package-x86_64 docs reproducible-x86_64`. It
 rebuilds the committed sources (`HEAD`), so commit your changes first.
 `package-aarch64`, `reproducible-aarch64` and `abi-aarch64` need an
-AArch64 host. The `abi-*` jobs
+AArch64 host. `sbom` inventories every archive of a release, so it needs
+the three packages and the `docs` archives in `build/packages/`, and the
+evidence of the package jobs in `build/validation/`: build the AArch64
+package on an AArch64 host, or take the `package-*` and
+`validation-package-*` artifacts of a CI run. The `abi-*` jobs
 need the release tags in the clone. `dockerfile` runs on the host,
 because it needs Docker. `tooling` downloads its pinned tools into
 `build/tooling` on its first run. `reference` and `lint` download the pinned
