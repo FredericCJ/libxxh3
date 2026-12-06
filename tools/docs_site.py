@@ -54,6 +54,13 @@ ARCHIVE = re.compile(
     r"libxxh3-((\d+)\.(\d+)\.(\d+)(?:-rc\.([1-9]\d*))?)-docs-html\.tar\.gz"
 )
 SHA = re.compile(r"[0-9a-f]{40}")
+# The page of one attempt of a workflow run.
+RUN = re.compile(
+    r"https://[a-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    r"/actions/runs/[0-9]+/attempts/[0-9]+"
+)
+# The fields of a build record; "run" is optional.
+RECORD_FIELDS = frozenset({"commit", "run", "version"})
 
 
 class SiteError(Exception):
@@ -138,6 +145,21 @@ def dev_record(dev: pathlib.Path, commit: str) -> dict[str, str]:
         found = record.get("commit") if isinstance(record, dict) else None
         message = f"{dev}: built from {found}, not from {commit}"
         raise SiteError(message)
+    # The record comes with the download: it may hold only the fields
+    # that build-info writes, each in its own form.
+    unexpected = sorted(str(key) for key in set(record) - RECORD_FIELDS)
+    if unexpected:
+        message = f"{dev}: unexpected fields: {', '.join(unexpected)}"
+        raise SiteError(message)
+    version = record.get("version")
+    run = record.get("run", "")
+    if not isinstance(version, str):
+        message = f"{dev}: no version in {BUILD_INFO}"
+        raise SiteError(message)
+    precedence(version)
+    if not isinstance(run, str) or (run and RUN.fullmatch(run) is None):
+        message = f"{dev}: not the page of a CI run: {run}"
+        raise SiteError(message)
     return {key: str(value) for key, value in record.items()}
 
 
@@ -188,18 +210,19 @@ def listing(entries: list[dict[str, object]]) -> str:
     rows = []
     for entry in entries:
         name = html.escape(str(entry["name"]))
+        path = html.escape(str(entry["path"]))
         notes = []
         if entry.get("stable"):
             notes.append("stable")
         if entry.get("prerelease"):
             notes.append("release candidate")
         if "commit" in entry:
-            notes.append(f"main at {html.escape(str(entry['commit']))[:12]}")
+            notes.append(f"main at {html.escape(str(entry['commit'])[:12])}")
         if "run" in entry:
             run = html.escape(str(entry["run"]))
             notes.append(f'<a href="{run}">CI run</a>')
         rows.append(
-            f'<li><a href="{entry["path"]}">{name}</a>'
+            f'<li><a href="{path}">{name}</a>'
             + (f": {', '.join(notes)}" if notes else "")
             + "</li>"
         )
@@ -303,6 +326,9 @@ def parse_arguments() -> Options:
     options = parser.parse_args(namespace=Options())
     if options.command != "tags" and not SHA.fullmatch(options.commit):
         parser.error(f"not a commit: {options.commit}")
+    run = getattr(options, "run", "")
+    if run and RUN.fullmatch(run) is None:
+        parser.error(f"not the page of a CI run: {run}")
     return options
 
 

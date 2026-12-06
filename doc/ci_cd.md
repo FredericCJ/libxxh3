@@ -207,7 +207,8 @@ repository. `ci/docs_site.sh`, with the pinned GitHub CLI:
    run starts the publication again. An older run never replaces the site of
    a newer commit;
 2. downloads the `docs-html` artifact of that run, whose `build-info.json`
-   must name the tip;
+   must name the tip, and hold only its commit, its version and the address
+   of its CI run;
 3. downloads the documentation archive of each published release, and checks
    it against the `SHA256SUMS` of the release, against its build provenance
    attestation (`release.yml` of this repository, for its tag, on a

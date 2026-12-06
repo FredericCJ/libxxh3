@@ -239,6 +239,48 @@ def test_dev_documentation_without_a_record(tmp_path: pathlib.Path) -> None:
     assert "built from None" in done.stderr
 
 
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        ({"path": "javascript:alert(1)"}, "unexpected fields: path"),
+        ({"name": "x", "stable": True}, "unexpected fields: name, stable"),
+        ({"run": "javascript:alert(1)"}, "not the page of a CI run"),
+        ({"run": f"{RUN}/x"}, "not the page of a CI run"),
+        ({"run": 7}, "not the page of a CI run: 7"),
+        ({"version": "1.1"}, "not a version: 1.1"),
+        ({"version": None}, "no version in build-info.json"),
+    ],
+)
+def test_a_build_record_with_unexpected_contents(
+    tmp_path: pathlib.Path, fields: dict[str, object], problem: str
+) -> None:
+    dev_html(tmp_path / "dev")
+    path = tmp_path / "dev" / "build-info.json"
+    record = json.loads(path.read_text()) | fields
+    path.write_text(json.dumps(record))
+    done = assemble(tmp_path)
+    assert done.returncode == 1
+    assert problem in done.stderr
+    assert not (tmp_path / "site").exists()
+
+
+def test_a_build_record_needs_the_page_of_a_run(
+    tmp_path: pathlib.Path,
+) -> None:
+    done = tool(
+        "build-info",
+        "--commit",
+        COMMIT,
+        "--run",
+        "javascript:alert(1)",
+        "1.1.0",
+        str(tmp_path / "b"),
+    )
+    assert done.returncode == 2
+    assert "not the page of a CI run" in done.stderr
+    assert not (tmp_path / "b").exists()
+
+
 def test_links_in_the_dev_documentation(tmp_path: pathlib.Path) -> None:
     dev_html(tmp_path / "dev")
     (tmp_path / "dev" / "secret").symlink_to("/etc/hostname")
