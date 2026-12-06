@@ -26,9 +26,6 @@
 /** Value of one octet in the total. */
 typedef xxh3_u64_t template_value_t;
 
-/** Total of a state that has seen no octet. */
-static constexpr xxh3_u64_t g_initial_total = 0U;
-
 /** Bits of an unsigned char that form an octet, even when CHAR_BIT > 8. */
 #define TEMPLATE_OCTET_MASK (0xFFU)
 
@@ -36,6 +33,9 @@ static template_value_t value_of (xxh3_byte_t octet);
 
 xxh3_status_t template_init (template_state_t * p_state)
 {
+    /* Total of a state that has seen no octet (MISRA C Rule 8.9). */
+    static constexpr xxh3_u64_t g_initial_total = 0U;
+
     xxh3_status_t status = XXH3_STATUS_NULL_POINTER;
 
     if (NULL != p_state)
