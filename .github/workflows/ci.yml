@@ -85,7 +85,8 @@ jobs:
       - name: Trust the workspace
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
-        run: ci/install_deps.sh base
+        # GCC builds the library in the tests of the version header.
+        run: ci/install_deps.sh base gcc
       - name: Lint and test the scripts, workflows, Dockerfile and CMake files
         env:
           # Lets zizmor run its online audits (impostor commits, known
