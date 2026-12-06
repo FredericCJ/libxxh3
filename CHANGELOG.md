@@ -11,6 +11,8 @@ the symbols exported by the shared library together with the layout of
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
 ### Added
 
 - XXH3-64 and XXH3-128 hashing (xxHash specification v0.2.0) in strictly
@@ -41,4 +43,5 @@ the symbols exported by the shared library together with the layout of
   Together they cover conformance, static analysis, native, emulated and
   cross-architecture tests, packaging, documentation and releases.
 
-[unreleased]: https://github.com/FredericCJ/libxxh3/commits/main
+[unreleased]: https://github.com/FredericCJ/libxxh3/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/FredericCJ/libxxh3/releases/tag/v1.0.0
