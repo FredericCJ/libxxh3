@@ -8,6 +8,7 @@
 """Publish a GitHub release through a checked draft; safe to run again.
 
 Usage: tools/publish_release.py [--prerelease] [--repository OWNER/NAME]
+                                [--attach-wait SECONDS]
                                 --commit SHA --notes FILE TAG ASSET...
 
 The release workflow runs it once the assets are built, checked and
@@ -31,6 +32,19 @@ running it again completes that draft. After publishing, it reads the
 release back and fails if the assets differ, which could only mean that
 somebody changed the draft meanwhile.
 
+GitHub can hold a draft under a placeholder tag, "untagged-" and a hash,
+instead of TAG: when TAG is not yet indexed as the draft is created, or
+after an update that leaves the tag out. Publishing such a draft creates
+a tag of that name and publishes the release under it. So every update
+names TAG, and the draft is read back after each change: while it is
+under another tag, the tool attaches it to TAG again, waiting
+--attach-wait seconds (default 5) before the second attempt, then twice
+as long before each of the next two. It never publishes a draft that is
+not under TAG, and checks the tag of the published release. A draft
+under a placeholder with the title of the release is taken as the draft
+of TAG. A release with that title published under another tag is a
+failure, as above.
+
 The release becomes the latest release when it is not a pre-release and
 its version is above that of every other published release that is not
 a pre-release either, so a patch of an older line does not.
@@ -47,6 +61,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 import urllib.parse
 from typing import Any
 
@@ -57,6 +72,11 @@ import version_source
 
 PAGE = 100
 UPLOADED = "uploaded"
+# The tag that GitHub gives a draft that it holds under no tag.
+PLACEHOLDER = "untagged-"
+# Attempts to attach a draft to its tag; each waits twice as long.
+ATTACH_ATTEMPTS = 4
+ATTACH_WAIT = 5.0
 DESCRIPTION = (__doc__ or "").partition("\n")[0]
 
 Release = dict[str, Any]
@@ -69,6 +89,7 @@ class Options(argparse.Namespace):
     repository: str
     commit: str
     notes: pathlib.Path
+    attach_wait: float
     tag: str
     assets: list[pathlib.Path]
 
@@ -87,6 +108,7 @@ class Expected:
     notes: str
     files: dict[str, pathlib.Path]
     digests: dict[str, str]
+    attach_wait: float = ATTACH_WAIT
 
     @property
     def title(self) -> str:
@@ -219,7 +241,34 @@ def create_draft(expected: Expected) -> Release:
         },
     )
     print(f"Created a draft release of {expected.tag}.")
-    return draft
+    return attach(draft, expected)
+
+
+def attach(draft: Release, expected: Expected) -> Release:
+    """Return the draft once GitHub holds it under the expected tag.
+
+    Raise PublishError if GitHub keeps it under another tag.
+    """
+    for attempt in range(ATTACH_ATTEMPTS):
+        if draft["tag_name"] == expected.tag:
+            return draft
+        if attempt:
+            time.sleep(expected.attach_wait * 2 ** (attempt - 1))
+        print(
+            f"The draft of {expected.tag} is under the tag "
+            f"{draft['tag_name']}; attaching it to {expected.tag}."
+        )
+        draft = github_ci.api(
+            f"{expected.path}/{draft['id']}",
+            "PATCH",
+            {"tag_name": expected.tag},
+        )
+    if draft["tag_name"] == expected.tag:
+        return draft
+    raise PublishError(
+        f"GitHub keeps the draft of {expected.tag} under the tag "
+        f"{draft['tag_name']}, so it is not published; run again later"
+    )
 
 
 def complete_draft(draft: Release, expected: Expected) -> Release:
@@ -243,13 +292,14 @@ def complete_draft(draft: Release, expected: Expected) -> Release:
         f"{expected.path}/{draft['id']}",
         "PATCH",
         {
+            "tag_name": expected.tag,
             "name": expected.title,
             "body": expected.notes,
             "prerelease": expected.version.prerelease,
         },
     )
     completed: Release = github_ci.api(f"{expected.path}/{draft['id']}")
-    return completed
+    return attach(completed, expected)
 
 
 def publish(draft: Release, expected: Expected, *, latest: bool) -> Release:
@@ -257,11 +307,21 @@ def publish(draft: Release, expected: Expected, *, latest: bool) -> Release:
     github_ci.api(
         f"{expected.path}/{draft['id']}",
         "PATCH",
-        {"draft": False, "make_latest": "true" if latest else "false"},
+        {
+            "tag_name": expected.tag,
+            "draft": False,
+            "make_latest": "true" if latest else "false",
+        },
     )
-    published: Release = github_ci.api(f"{expected.path}/tags/{expected.tag}")
+    published: Release = github_ci.api(f"{expected.path}/{draft['id']}")
+    if published["tag_name"] != expected.tag:
+        raise PublishError(
+            f"{expected.title} was published under the tag "
+            f"{published['tag_name']}, not {expected.tag}. A published "
+            "release never changes: publish a new version"
+        )
     found = differences(published, expected)
-    if published["draft"] or published["id"] != draft["id"] or found:
+    if published["draft"] or found:
         raise PublishError(
             f"{expected.tag} was published with other assets than those "
             "checked; somebody changed the draft meanwhile. A published "
@@ -292,10 +352,29 @@ def reconcile(expected: Expected, commit: str) -> None:
         raise PublishError(
             f"{expected.tag} names {tagged} on GitHub, not {commit}"
         )
+    listed = releases(expected)
+    elsewhere = [
+        release
+        for release in listed
+        if release["name"] == expected.title
+        and release["tag_name"] != expected.tag
+        and not release["draft"]
+    ]
+    if elsewhere:
+        raise PublishError(
+            f"{expected.title} is published under the tag "
+            f"{elsewhere[0]['tag_name']}, not {expected.tag}. A published "
+            "release never changes: publish a new version"
+        )
     every = [
         release
-        for release in releases(expected)
+        for release in listed
         if release["tag_name"] == expected.tag
+        or (
+            release["draft"]
+            and release["name"] == expected.title
+            and str(release["tag_name"]).startswith(PLACEHOLDER)
+        )
     ]
     published = [release for release in every if not release["draft"]]
     if published:
@@ -356,6 +435,7 @@ def expected_release(options: Options) -> Expected:
         options.notes.read_text(encoding="utf-8"),
         files,
         {name: sha256(path) for name, path in files.items()},
+        options.attach_wait,
     )
 
 
@@ -366,6 +446,7 @@ def parse_arguments() -> Options:
     parser.add_argument("--repository", default=github_ci.REPOSITORY)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--notes", required=True, type=pathlib.Path)
+    parser.add_argument("--attach-wait", type=float, default=ATTACH_WAIT)
     parser.add_argument("tag")
     parser.add_argument("assets", nargs="+", type=pathlib.Path)
     return parser.parse_args(namespace=Options())

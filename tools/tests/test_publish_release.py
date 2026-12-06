@@ -10,9 +10,13 @@ import hashlib
 import pathlib
 import subprocess
 import sys
+import time
 
 import pytest
 
+import github_ci
+import publish_release
+import version_source
 from tests.support import TOOLS, FakeGitHub, lines
 
 TAG = "v1.1.0"
@@ -468,3 +472,180 @@ def test_reports_a_gh_failure(
             "tags/v1.1.0 failed: gh: HTTP 502: Bad Gateway\n"
         ),
     )
+
+
+# GitHub can hold a draft under a placeholder tag, "untagged-" and a hash,
+# and publishing it then releases it under a new tag of that name: this is
+# how v1.1.0-rc.1 was published (release workflow run 47673983999).
+
+
+def placeholder_of(github: FakeGitHub) -> str:
+    """The placeholder tag that the fake gives the newest release."""
+    tag = github.releases()[0]["tag_name"]
+    assert isinstance(tag, str)
+    assert tag.startswith("untagged-")
+    return tag
+
+
+def test_an_update_that_drops_the_tag_cannot_untag_the_draft(
+    tmp_path: pathlib.Path, tagged: FakeGitHub
+) -> None:
+    # Every update names the tag, so this GitHub behaviour has no effect.
+    tagged.configure(untag_on_update=True)
+    done = publish(tmp_path)
+    assert (done.returncode, done.stderr) == (0, "")
+    assert lines(done.stdout)[-1] == (
+        f"Published v1.1.0, the latest release, with 3 assets: {URL}v1.1.0"
+    )
+    assert "attaching" not in done.stdout
+    [release] = releases_of(tagged)
+    assert (release["draft"], assets(release)) == (False, EXPECTED)
+
+
+def test_a_draft_untagged_by_its_last_update_is_attached_before_publishing(
+    tmp_path: pathlib.Path, tagged: FakeGitHub
+) -> None:
+    tagged.add_release(TAG, {}, draft=True)
+    # The update that sets the title and notes loses the tag.
+    tagged.configure(untag_attempts=1)
+    done = publish(tmp_path, "--attach-wait", "0")
+    assert (done.returncode, done.stderr) == (0, "")
+    placeholder = "untagged-" + hashlib.sha256(b"101").hexdigest()[:20]
+    assert lines(done.stdout)[-2:] == [
+        (
+            f"The draft of v1.1.0 is under the tag {placeholder}; attaching "
+            "it to v1.1.0."
+        ),
+        f"Published v1.1.0, the latest release, with 3 assets: {URL}v1.1.0",
+    ]
+    [release] = releases_of(tagged)
+    assert (release["id"], release["draft"]) == (101, False)
+
+
+def test_attach_waits_twice_as_long_each_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+    patches: list[object] = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+
+    def api(path: str, method: str = "GET", body: object = None) -> object:
+        patches.append((path, method, body))
+        return {"id": 7, "tag_name": "untagged-0"}
+
+    monkeypatch.setattr(github_ci, "api", api)
+    parsed = version_source.parse("1.1.0")
+    assert parsed is not None
+    expected = publish_release.Expected(
+        "o/r", TAG, parsed, NOTES, {}, {}, attach_wait=3.0
+    )
+    with pytest.raises(publish_release.PublishError) as error:
+        publish_release.attach({"id": 7, "tag_name": "untagged-0"}, expected)
+    assert waits == [3.0, 6.0, 12.0]
+    assert (
+        patches
+        == [("repos/o/r/releases/7", "PATCH", {"tag_name": TAG})]
+        * publish_release.ATTACH_ATTEMPTS
+    )
+    assert error.value.args == (
+        (
+            "GitHub keeps the draft of v1.1.0 under the tag untagged-0, so "
+            "it is not published; run again later"
+        ),
+    )
+
+
+def test_a_draft_is_attached_once_its_tag_is_indexed(
+    tmp_path: pathlib.Path, tagged: FakeGitHub
+) -> None:
+    tagged.configure(untag_attempts=2)
+    done = publish(tmp_path, "--attach-wait", "0")
+    assert (done.returncode, done.stderr) == (0, "")
+    placeholder = "untagged-" + hashlib.sha256(b"101").hexdigest()[:20]
+    attaching = (
+        f"The draft of v1.1.0 is under the tag {placeholder}; attaching it "
+        "to v1.1.0."
+    )
+    assert lines(done.stdout)[:4] == [
+        "Created a draft release of v1.1.0.",
+        attaching,
+        attaching,
+        "Uploaded SHA256SUMS.",
+    ]
+    [release] = releases_of(tagged)
+    assert (release["draft"], assets(release)) == (False, EXPECTED)
+
+
+def test_a_draft_that_stays_untagged_is_neither_filled_nor_published(
+    tmp_path: pathlib.Path, tagged: FakeGitHub
+) -> None:
+    tagged.configure(untag_attempts=99)
+    done = publish(tmp_path, "--attach-wait", "0")
+    assert done.returncode == 1
+    placeholder = placeholder_of(tagged)
+    assert done.stderr == (
+        f"publish_release: GitHub keeps the draft of v1.1.0 under the tag "
+        f"{placeholder}, so it is not published; run again later\n"
+    )
+    attaching = (
+        f"The draft of v1.1.0 is under the tag {placeholder}; attaching "
+        "it to v1.1.0."
+    )
+    assert (
+        lines(done.stdout).count(attaching) == publish_release.ATTACH_ATTEMPTS
+    )
+    [draft] = tagged.releases()[:1]
+    assert (draft["draft"], draft["assets"]) == (True, [])
+
+    # Once GitHub has indexed the tag, a new run adopts that draft.
+    tagged.configure(untag_attempts=0)
+    done = publish(tmp_path)
+    assert (done.returncode, done.stderr) == (0, "")
+    [release] = releases_of(tagged)
+    assert (release["id"], release["draft"]) == (draft["id"], False)
+    assert assets(release) == EXPECTED
+
+
+def test_a_release_published_under_a_placeholder_is_reported(
+    tmp_path: pathlib.Path, tagged: FakeGitHub
+) -> None:
+    tagged.configure(untag_on_publish=True)
+    done = publish(tmp_path)
+    assert done.returncode == 1
+    placeholder = placeholder_of(tagged)
+    assert done.stderr == (
+        f"publish_release: libxxh3 1.1.0 was published under the tag "
+        f"{placeholder}, not v1.1.0. A published release never changes: "
+        "publish a new version\n"
+    )
+    # Running again changes nothing and says why.
+    before = len(writes(tagged))
+    tagged.configure(untag_on_publish=False)
+    done = publish(tmp_path)
+    assert (done.returncode, done.stderr) == (
+        1,
+        (
+            f"publish_release: libxxh3 1.1.0 is published under the tag "
+            f"{placeholder}, not v1.1.0. A published release never "
+            "changes: publish a new version\n"
+        ),
+    )
+    assert len(writes(tagged)) == before
+    assert releases_of(tagged) == []
+
+
+def test_a_draft_of_another_title_under_a_placeholder_is_ignored(
+    tmp_path: pathlib.Path, tagged: FakeGitHub
+) -> None:
+    tagged.add_release(
+        "untagged-0123456789abcdef0123",
+        {},
+        draft=True,
+        name="libxxh3 1.1.0-rc.9",
+    )
+    done = publish(tmp_path)
+    assert (done.returncode, done.stderr) == (0, "")
+    assert lines(done.stdout)[0] == "Created a draft release of v1.1.0."
+    [release] = releases_of(tagged)
+    assert release["draft"] is False
+    assert tagged.releases()[1]["tag_name"] == "untagged-0123456789abcdef0123"

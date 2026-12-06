@@ -531,6 +531,20 @@ def publish(release):
     tamper(release, state["tamper_on_publish"])
 
 
+def placeholder(release):
+    # The tag of a draft that GitHub holds under no tag.
+    digest = hashlib.sha256(str(release["id"]).encode()).hexdigest()
+    return "untagged-" + digest[:20]
+
+
+def unindexed():
+    # Whether the tag is not indexed yet, for this attempt to use it.
+    if state["untag_attempts"] > 0:
+        state["untag_attempts"] -= 1
+        return True
+    return False
+
+
 def releases_api():
     rest = parts[4:]
     if url.netloc == "uploads.github.com":
@@ -550,6 +564,8 @@ def releases_api():
     if method == "POST":
         release = {"id": 100 + len(state["releases"]), "assets": []}
         release.update(json.loads(stdin), immutable=False)
+        if unindexed():
+            release["tag_name"] = placeholder(release)
         state["releases"].insert(0, release)
         answer(view(release))
     if method == "PATCH":
@@ -557,6 +573,18 @@ def releases_api():
         fields = json.loads(stdin)
         if release["immutable"] and set(fields) - {"name", "body"}:
             refuse("gh: Cannot change an immutable release (HTTP 422)")
+        publishing = release["draft"] and fields.get("draft") is False
+        if publishing and state["untag_on_publish"]:
+            fields["tag_name"] = placeholder(release)
+        elif "tag_name" in fields and unindexed():
+            fields["tag_name"] = placeholder(release)
+        elif (
+            release["draft"]
+            and "tag_name" not in fields
+            and state["untag_on_update"]
+        ):
+            # An update of a draft that leaves its tag out loses the tag.
+            fields["tag_name"] = placeholder(release)
         if release["draft"] and fields.get("draft") is False:
             publish(release)
         elif release["draft"]:
@@ -656,6 +684,9 @@ class FakeGitHub:
                 "corrupt_uploads": False,
                 "tamper_on_publish": None,
                 "tamper_on_update": None,
+                "untag_on_update": False,
+                "untag_attempts": 0,
+                "untag_on_publish": False,
             }
         )
 
@@ -719,6 +750,14 @@ class FakeGitHub:
         tamper_on_publish: the asset whose content changes when its draft
         is published, as if somebody replaced it just before, or None.
         tamper_on_update: the same, when the notes of its draft change.
+        untag_on_update: whether an update of a draft that does not name
+        its tag moves the draft to a placeholder tag, "untagged-" and a
+        hash, as GitHub was seen to do.
+        untag_attempts: the number of uses of the tag, at creation or in
+        an update, that leave the draft under a placeholder instead, as
+        when GitHub has not indexed a new tag yet.
+        untag_on_publish: whether publishing a draft puts the release
+        under a placeholder tag, whatever tag the update names.
         """
         state = self.load()
         assert set(fields) <= set(state), fields
@@ -738,6 +777,7 @@ class FakeGitHub:
         *,
         draft: bool,
         prerelease: bool = False,
+        name: str | None = None,
     ) -> None:
         """Record a release, newest first, with assets of given digests."""
         state = self.load()
@@ -747,7 +787,7 @@ class FakeGitHub:
             {
                 "id": number,
                 "tag_name": tag,
-                "name": f"old title of {tag}",
+                "name": name or f"old title of {tag}",
                 "body": "old notes",
                 "draft": draft,
                 "prerelease": prerelease,

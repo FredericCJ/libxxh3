@@ -294,6 +294,14 @@ The tag starts `release.yml`:
    repository makes releases immutable once published: their assets and tag
    can never change, and the tag name can never be reused. A faulty release
    is therefore superseded by a new version, never changed.
+
+   GitHub can hold a draft under a placeholder tag, `untagged-` and a
+   hash, instead of the version tag, and publishing such a draft creates a
+   tag of that name: v1.1.0-rc.1 was published that way. So every update
+   of the draft names the tag, the draft is read back after each change
+   and attached to the tag again while it is not, and a draft is never
+   published under another tag. The published release is read back by its
+   identifier, and the run fails if it is not under the version tag.
 4. **Verify the release** (needs Publish), on a fresh runner, as a consumer
    would (`ci/verify_release.sh`), with the pinned GitHub CLI:
    - it downloads every asset, and checks them against `SHA256SUMS` and
