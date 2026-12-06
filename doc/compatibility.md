@@ -137,6 +137,14 @@ then deleted: the programs must fail to start without it, and pass with
 the candidate's alone on `LD_LIBRARY_PATH`. So no test result can come
 from the old library.
 
+One result is expected to differ. The old API test checks that the
+library reports the version of the headers it was built with, as
+`xxh3_version_number()` and, from 1.1.0 on, `xxh3_version_string()`. A
+later library reports its own version, so against a candidate of another
+version these checks must fail, and only they may:
+`test/compat/run_api.cmake` accepts no other failure, and requires the
+test's own count of failures to match.
+
 ## Targets
 
 | Target | Compatibility checked against releases | Tests, including the C++ view |

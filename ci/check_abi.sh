@@ -23,7 +23,9 @@
 #   against it. Its library is then removed: they must fail to start
 #   without a library, and pass with the candidate's alone. A candidate
 #   with a greater MAJOR version has a new SONAME, so they are not run
-#   against it.
+#   against it. A candidate of another version reports that version, so
+#   the checks of the API test that compare it with the baseline's
+#   headers must fail, and only they (test/compat/run_api.cmake).
 # Set XXH3_TOOLCHAIN_FILE to a CMake toolchain file to check another
 # architecture; the programs then run under its emulator.
 set -eu
@@ -133,6 +135,7 @@ if ctest --test-dir "${consumers}" >"${work}/no-library.log" 2>&1; then
     echo "check_abi: the consumers ran without a libxxh3 library" >&2
     exit 1
 fi
-LD_LIBRARY_PATH="$(dirname "${candidate_library}")" \
+XXH3_COMPAT_CANDIDATE_VERSION="${candidate_version}" \
+    LD_LIBRARY_PATH="$(dirname "${candidate_library}")" \
     ctest --test-dir "${consumers}" --output-on-failure
 echo "check_abi: ${tag} consumers with the candidate library: ok"

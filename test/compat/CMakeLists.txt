@@ -16,7 +16,9 @@
 # They only use the public interface, and they link the shared library.
 # ci/check_abi.sh runs them once against the baseline library, then
 # against the candidate library alone, as an application built for the
-# baseline would run after an upgrade.
+# baseline would run after an upgrade. The API test runs through
+# run_api.cmake: against a later library, its checks of the version must
+# fail, and only they may.
 #
 # Usage:
 #   cmake -S test/compat -B BUILD -Dlibxxh3_DIR=<baseline package dir>
@@ -75,8 +77,29 @@ foreach(xxh3_program IN ITEMS api regression)
         xxh3_compat_${xxh3_program}
         PRIVATE xxh3_compat_support
     )
-    add_test(NAME compat.${xxh3_program} COMMAND xxh3_compat_${xxh3_program})
 endforeach()
+
+# The baseline version and the emulator, if any, for run_api.cmake. CTest
+# adds the emulator only to a test whose command is a target.
+set(xxh3_compat_settings "${CMAKE_CURRENT_BINARY_DIR}/compat_settings.cmake")
+file(
+    CONFIGURE
+    OUTPUT "${xxh3_compat_settings}"
+    CONTENT
+        "set(XXH3_COMPAT_VERSION [==[@XXH3_COMPAT_VERSION@]==])
+set(XXH3_COMPAT_EMULATOR [==[@CMAKE_CROSSCOMPILING_EMULATOR@]==])
+"
+    @ONLY
+)
+add_test(
+    NAME compat.api
+    COMMAND
+        "${CMAKE_COMMAND}"
+        "-DXXH3_COMPAT_PROGRAM=$<TARGET_FILE:xxh3_compat_api>"
+        "-DXXH3_COMPAT_SETTINGS=${xxh3_compat_settings}" -P
+        "${CMAKE_CURRENT_SOURCE_DIR}/run_api.cmake"
+)
+add_test(NAME compat.regression COMMAND xxh3_compat_regression)
 
 add_executable(
     xxh3_compat_example
