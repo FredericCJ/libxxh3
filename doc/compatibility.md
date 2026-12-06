@@ -108,19 +108,44 @@ removed in the next MAJOR version at the earliest.
 | Promise | Check | Where |
 | --- | --- | --- |
 | Exported functions, symbol versions, SONAME | `tools/check_symbols.py`: the shared library exports exactly the functions of the headers, each with the version of its node in `src/libxxh3.map`, and the SONAME of the MAJOR version | Package jobs |
+| ABI of the previous release kept | `tools/check_abi.py`: `abidiff` compares the shared library of the latest stable release with the candidate, both built from source with debug information by the same compiler | `ABI` jobs: x86-64 and AArch64 natively, RV64 under QEMU |
+| Programs of the previous release run | `ci/check_abi.sh`: the API test, regression test and example of that release, built from its sources against its installed package (`test/compat`), run against the candidate library alone | `ABI` jobs |
 | C and C++ views agree | `cxx.abi`, `cxx.header.*` | Every test job, all targets |
 | Installed metadata | The C and C++ examples built from each package through CMake (C++-only projects included) and pkg-config | Package jobs |
 | Hash values | Golden vectors, differential test against libxxhash | Every test job, `reference` |
 
+`tools/check_abi.py` classifies the `abidiff` report:
+
+- **identical**: no change;
+- **compatible**: only additions, or changes that libabigail classifies
+  as harmless and filters out, such as a new enumerator;
+- **incompatible**: anything removed or changed, or a changed ELF
+  property such as the SONAME. The summary lines of the report decide,
+  because `abidiff` gives a changed structure layout the exit status of a
+  compatible change. A report that the summary lines do not account for
+  counts as incompatible.
+
+An incompatible verdict fails the job unless the candidate's MAJOR version
+is greater than the baseline's. The new MAJOR version also skips the run
+of the old programs, which need the previous SONAME. The baseline is the
+latest stable release tag before the commit under test, so a release
+commit is compared with the release before it. The job keeps the
+`abidiff` report as an artifact.
+
+The old programs first pass against their own library. That library is
+then deleted: the programs must fail to start without it, and pass with
+the candidate's alone on `LD_LIBRARY_PATH`. So no test result can come
+from the old library.
+
 ## Targets
 
-| Target | Release package | Tests, including the C++ view |
+| Target | Compatibility checked against releases | Tests, including the C++ view |
 | --- | --- | --- |
-| x86-64 Linux, GCC | Yes | Native, QEMU, Intel SDE |
-| AArch64 Linux, GCC | Yes | Native and QEMU |
-| RV64 Linux, Clang | Yes | QEMU |
-| i686 Linux, GCC | No | QEMU |
-| s390x Linux, Clang | No | QEMU |
+| x86-64 Linux, GCC | Yes (`ABI x86_64`) | Native, QEMU, Intel SDE |
+| AArch64 Linux, GCC | Yes (`ABI aarch64`, native) | Native and QEMU |
+| RV64 Linux, Clang | Yes (`ABI riscv64`, QEMU) | QEMU |
+| i686 Linux, GCC | No: no release package | QEMU |
+| s390x Linux, Clang | No: no release package | QEMU |
 
 Other combinations rest on reasoning, not on tests. On each processor ABI,
 the C types of the interface have one layout, whatever the compiler.

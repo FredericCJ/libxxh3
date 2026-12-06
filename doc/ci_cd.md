@@ -62,6 +62,7 @@ documentation and release pipelines:
 | arm64 jobs | arm64 | Native AArch64: release builds with both compilers, sanitizers and the differential test |
 | Documentation | x86-64 | Doxygen with warnings as errors, and its gate test; the HTML is kept as an artifact |
 | Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is checked: its name, root directory and version fields (`tools/check_dist.py`), exported symbols, and the C and C++ examples built against the installed CMake package and pkg-config file (natively with G++ and Clang++) |
+| ABI | x86-64, arm64, x86-64 | Binary compatibility with the latest stable release, on x86-64 and AArch64 natively and RV64 under QEMU (`ci/check_abi.sh`). `abidiff` compares the two shared libraries, built from source with debug information; an incompatible change fails without a MAJOR version. The release's own API test, regression test and example then run against the new library alone. The `abidiff` report is kept as an artifact. See [compatibility](compatibility.md) |
 | Benchmark | x86-64 | On pushes to `main` only, informational |
 | CI result | x86-64 | Aggregates the required jobs |
 

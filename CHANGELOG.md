@@ -28,6 +28,10 @@ shared library together with the layout of the public types, among them
 - A written compatibility policy, `doc/compatibility.md`: what each kind
   of version keeps of the API, the ABI and the installed files, and how
   functions are deprecated.
+- CI checks every change against the latest release, on x86-64, AArch64
+  and RV64. abidiff compares the shared libraries, and an incompatible
+  change fails without a new MAJOR version. The release's own tests and
+  example must pass against the new library.
 
 ### Changed
 

@@ -22,6 +22,9 @@
 #                  AArch64 and RV64
 #   package-ARCH   release archive for ARCH (x86_64, aarch64 or riscv64),
 #                  checked as a client uses it
+#   abi-ARCH       binary interface of the working tree against the latest
+#                  stable release, for ARCH (x86_64 and aarch64 natively,
+#                  riscv64 cross-compiled), with the release's consumers
 #
 # The GitHub Actions jobs (.github/workflows/ci.yml) and the local runner
 # (ci/run_local.sh) both call this script, so a job runs the same commands
@@ -154,6 +157,22 @@ package()
     ci/check_package.sh "build/unpacked-${arch}"/libxxh3-*-linux-"${arch}"
 }
 
+# The binary interface against the latest stable release (ci/check_abi.sh):
+# $1 is the architecture. RV64 is cross-compiled and runs under QEMU; the
+# others need a host of their architecture.
+abi()
+{
+    arch="$1"
+    if [ "${arch}" = "riscv64" ]; then
+        XXH3_TOOLCHAIN_FILE="$(pwd)/cmake/toolchains/riscv64-linux-gnu-clang.cmake"
+        export XXH3_TOOLCHAIN_FILE
+    elif [ "${arch}" != "$(uname -m)" ]; then
+        echo "run_job.sh: abi-${arch} needs an ${arch} host" >&2
+        exit 2
+    fi
+    ci/check_abi.sh "build/abi-${arch}"
+}
+
 if [ "$#" -ne 1 ]; then
     sed -n '/^# Usage:/,/^# in both/p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
@@ -174,6 +193,9 @@ case "$1" in
         ;;
     package-x86_64 | package-aarch64 | package-riscv64)
         package "${1#package-}"
+        ;;
+    abi-x86_64 | abi-aarch64 | abi-riscv64)
+        abi "${1#abi-}"
         ;;
     *)
         cmake --workflow --preset "ci-$1"

@@ -12,6 +12,7 @@ ci/run_local.sh style tooling lint        # conformance and static analysis
 ci/run_local.sh gcc-release asan-clang    # some test jobs
 ci/run_local.sh aarch64-gcc riscv64-clang # emulated AArch64 and RV64
 ci/run_local.sh package-x86_64            # release archive and its checks
+ci/run_local.sh abi-x86_64                # compatibility with the last release
 ci/run_local.sh all                       # everything an x86-64 host can run
 ```
 
@@ -30,10 +31,12 @@ repository, or to the directory given with `-b`.
 
 A job name is either:
 - one of `style`, `tooling`, `dockerfile`, `lint`, `package-x86_64`,
-  `package-aarch64` and `package-riscv64` (see `ci/run_job.sh`);
+  `package-aarch64`, `package-riscv64`, `abi-x86_64`, `abi-aarch64` and
+  `abi-riscv64` (see `ci/run_job.sh`);
 - a CMake workflow preset without its `ci-` prefix.
 
-`package-aarch64` needs an AArch64 host. `dockerfile` runs on the host,
+`package-aarch64` and `abi-aarch64` need an AArch64 host. The `abi-*` jobs
+need the release tags in the clone. `dockerfile` runs on the host,
 because it needs Docker. `tooling` downloads its pinned tools into
 `build/tooling` on its first run.
 

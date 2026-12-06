@@ -45,7 +45,8 @@ both canonical forms and checks them against known values.
   [SEI CERT C matrix](compliance/cert_c2016.md) and
   [deviation register](compliance/deviations.md).
 - [Validation](validation.md): what is tested, and on which processors.
-- [Compatibility](compatibility.md): what each version promises.
+- [Compatibility](compatibility.md): what each version promises, and how
+  CI checks it against the latest release.
 - [CI/CD](ci_cd.md), [branching and releases](branching_and_release.md) and
   [local testing](local_testing.md).
 - [Abbreviations](abbreviations.md).

@@ -6,8 +6,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
 # Continuous integration: conformance, static analysis, tests on every
-# supported architecture and instruction set, documentation and release
-# packages. Each job runs ci/run_job.sh in an Ubuntu 26.04 container, as
+# supported architecture and instruction set, documentation, release
+# packages, and binary compatibility with the latest release. Each job runs ci/run_job.sh in an Ubuntu 26.04 container, as
 # ci/run_local.sh does on a workstation; the Dockerfile check runs on the
 # runner, which has Docker. The release workflow calls this
 # workflow and publishes the packages and documentation that it built.
@@ -300,6 +300,50 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  abi:
+    name: ABI ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04, deps: base gcc abi }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, deps: base gcc abi }
+          - { arch: riscv64, runner: ubuntu-24.04, deps: base clang riscv64 abi }
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The baseline is the latest release tag before HEAD.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        env:
+          DEPS: ${{ matrix.deps }}
+        run: |
+          # shellcheck disable=SC2086 # DEPS is a list of profiles
+          ci/install_deps.sh ${DEPS}
+      - name: Compare with the latest release, run its consumers
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: ci/run_job.sh "abi-${ARCH}"
+      - name: Keep the abidiff report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: abi-report-${{ matrix.arch }}
+          path: build/abi-${{ matrix.arch }}/abi-report.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
   bench:
     name: Benchmark
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -325,7 +369,7 @@ jobs:
   ci-ok:
     name: CI result
     if: always()
-    needs: [conformance, tooling, dockerfile, lint, test, arm64, docs, package]
+    needs: [conformance, tooling, dockerfile, lint, test, arm64, docs, package, abi]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

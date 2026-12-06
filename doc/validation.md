@@ -74,6 +74,16 @@ do. Every release asset must carry the same full version
 (`tools/check_dist.py`), and every exported function the symbol version of
 its node in `src/libxxh3.map` (`tools/check_symbols.py`).
 
+## Compatibility with earlier releases
+
+The `ABI` jobs compare each change with the latest stable release, on
+x86-64, AArch64 and RV64 ([compatibility](compatibility.md)):
+
+| Check | What it shows |
+| --- | --- |
+| `tools/check_abi.py` | `abidiff` finds nothing removed or changed in the exported functions and the types they use, unless the MAJOR version grows. Its tests replay real `abidiff` reports of seeded faults: a removed function, a removed symbol, a changed parameter type, a changed `xxh3_stream_t` layout and a new SONAME are rejected; an added function and a new enumerator are accepted. |
+| `compat.api`, `compat.regression`, `compat.example` (`test/compat`) | The release's own API test, regression test and example, built against the release, pass against the new library alone. |
+
 ## Limits
 
 - No RISC-V hardware is used: the RVV kernel is validated under QEMU only.

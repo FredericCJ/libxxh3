@@ -56,6 +56,7 @@ def run(
         "ci/install_sde.sh",
         "ci/install_tools.sh",
         "ci/check_package.sh",
+        "ci/check_abi.sh",
     ],
 )
 def test_usage_error_without_arguments(script: str) -> None:
@@ -68,6 +69,17 @@ def test_install_deps_rejects_an_unknown_profile() -> None:
     done = run(["sh", "ci/install_deps.sh", "no-such-profile"])
     assert done.returncode == USAGE_ERROR
     assert "unknown profile 'no-such-profile'" in done.stderr
+
+
+def test_check_abi_rejects_an_unknown_baseline(tmp_path: pathlib.Path) -> None:
+    work = tmp_path / "abi"
+    done = run(
+        ["sh", "ci/check_abi.sh", str(work)],
+        env={"XXH3_ABI_BASELINE": "v0.0.0-no-such-tag"},
+    )
+    assert (done.returncode, done.stdout) == (1, "")
+    assert done.stderr == "check_abi: no release tag v0.0.0-no-such-tag\n"
+    assert not work.exists()
 
 
 def test_check_package_rejects_an_empty_prefix(tmp_path: pathlib.Path) -> None:

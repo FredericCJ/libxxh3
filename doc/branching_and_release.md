@@ -88,8 +88,8 @@ libxxh3 follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 - Hash values never change for given inputs: they are defined by the xxHash
   specification.
 
-[Compatibility](compatibility.md) details these rules and the deprecation of
-functions.
+[Compatibility](compatibility.md) details these rules, the deprecation of
+functions, and how CI checks each change against the latest release.
 
 ### Version source
 

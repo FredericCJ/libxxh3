@@ -20,6 +20,7 @@
 #   docs       Doxygen and Graphviz
 #   coverage   gcovr
 #   valgrind   Valgrind
+#   abi        libabigail tools (abidiff)
 #   reference  upstream xxHash (differential tests)
 #   i686       32-bit x86 GCC 15 cross toolchain (C and C++), sysroot and QEMU
 #   aarch64    AArch64 GCC 15 cross toolchain (C and C++), sysroot and QEMU
@@ -57,6 +58,9 @@ libc6-dev"
         valgrind)
             packages="${packages} valgrind"
             ;;
+        abi)
+            packages="${packages} abigail-tools"
+            ;;
         reference)
             packages="${packages} libxxhash-dev"
             ;;
@@ -82,7 +86,7 @@ qemu-user"
             packages="${packages} qemu-user"
             ;;
         all)
-            for profile in base gcc clang lint docs coverage valgrind \
+            for profile in base gcc clang lint docs coverage valgrind abi \
                 reference aarch64 riscv64 s390x x86emu; do
                 add_profile "${profile}"
             done
