@@ -41,6 +41,10 @@ shared library together with the layout of the public types, among them
 
 ### Changed
 
+- A release is now a pull request: CI must pass on the exact release commit
+  before it is tagged, and the release workflow checks that again. Release
+  candidates add no changelog section; their notes are the changes listed
+  under `[Unreleased]`.
 - Release tags are signed by the keys of `.github/release_signers`, which
   may differ from the keys that sign commits, and no key of
   `.github/revoked_signers` is accepted. `SECURITY.md` shows how to verify a

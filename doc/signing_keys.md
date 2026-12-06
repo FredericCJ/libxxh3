@@ -6,13 +6,15 @@ Three files under `.github/` say which keys the project trusts, in the
 
 | File | Lists | Checked by |
 | --- | --- | --- |
-| `allowed_signers` | The keys that may sign commits | The CI conformance job (`tools/check_commits.py --signatures`); the release workflow for the tagged commit |
-| `release_signers` | The keys that may sign release tags | The release workflow (`tools/check_release.py`) |
+| `allowed_signers` | The keys that may sign commits | The CI conformance job (`tools/check_commits.py --signatures`); `tools/release.py finish` for the release commit; the release workflow for the tagged commit |
+| `release_signers` | The keys that may sign release tags | `tools/release.py finish`, before it pushes a tag; the release workflow (`tools/check_release.py`) |
 | `revoked_signers` | Compromised or lost keys, one public key per line | Every check above |
 
 A release signer also signs the release commit, so its key is in
 `allowed_signers` too. A key of `allowed_signers` alone cannot sign a
-release. `tools/signers.py` implements the checks.
+release. `tools/release.py finish` reads the three files from the base
+branch of the release, which was reviewed, never from the release commit
+itself. `tools/signers.py` implements the checks.
 
 ## Validity dates
 
@@ -46,7 +48,8 @@ Revoking a key has consequences for the past:
 ## Procedures
 
 Each change to the key files is a pull request of its own, of type `ci`,
-reviewed like code.
+reviewed like code. Because `finish` reads the files from the base branch, a
+key change always lands before the first release that depends on it.
 
 To see which key signed what:
 
@@ -71,8 +74,8 @@ commits dated from that day on.
 Add the key to `release_signers`, with a `valid-after` date, and to
 `allowed_signers` if it is not there yet.
 
-Expected: `tools/check_release.py` accepts tags signed by that key and dated
-from that day on.
+Expected: `tools/release.py finish` and `tools/check_release.py` accept tags
+signed by that key and dated from that day on.
 
 ### Rotate a key
 

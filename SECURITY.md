@@ -2,14 +2,15 @@
 
 ## Supported versions
 
-| Version | Supported |
-| --- | --- |
-| 1.x (latest minor version) | Yes |
-| Older | No |
+| Line | Supported | Fixes come from |
+| --- | --- | --- |
+| 1.0 (latest release: 1.0.0) | Yes | `main` |
+| Older lines | No | |
 
-Fixes are released as patch versions of the latest minor version. A fix may
-also be released on an older minor line, from a `release/X.Y` branch, when
-users cannot upgrade.
+Only the latest minor line is supported by default. Its fixes are released
+as patch versions, from `main`. When users cannot upgrade, a fix may also be
+released on an older line, from a `release/X.Y` branch; this table then
+lists that line and the date on which its support ends.
 
 ## Reporting a vulnerability
 
@@ -55,6 +56,8 @@ git -c gpg.ssh.allowedSignersFile=.github/release_signers \
     -c gpg.ssh.revocationFile=.github/revoked_signers verify-tag v1.1.0
 ```
 
-Release archives come with `SHA256SUMS` and GitHub build-provenance
-attestations. Verify them with
-`gh attestation verify <archive> --repo FredericCJ/libxxh3`.
+A tag is only made on a commit that passed CI, and the release workflow
+checks that again before it publishes anything (see
+[branching and releases](doc/branching_and_release.md)). Release archives
+come with `SHA256SUMS` and GitHub build-provenance attestations. Verify them
+with `gh attestation verify <archive> --repo FredericCJ/libxxh3`.

@@ -197,3 +197,36 @@ def test_the_rolling_lane_installs_packages() -> None:
         job = jobs(ROOT / ".github" / "workflows" / workflow)[name]
         scripts = job_scripts(job)
         assert any(INSTALL_DEPS.search(script) for script in scripts)
+
+
+def test_a_release_needs_ci_on_the_tagged_commit() -> None:
+    """The verify job asks GitHub whether CI passed before the tag."""
+    verify = jobs(ROOT / ".github" / "workflows" / "release.yml")["verify"]
+    assert verify["permissions"] == {
+        "contents": "read",
+        "checks": "read",
+        "actions": "read",
+    }
+    check = next(step for step in verify["steps"] if step.get("id") == "check")
+    assert check["run"] == (
+        'python3 tools/check_release.py --require-ci "${TAG}"'
+    )
+    # The workflow's own read-only token, never a stored secret.
+    assert check["env"] == {
+        "TAG": "${{ github.ref_name }}",
+        "GH_TOKEN": "${{ github.token }}",
+    }
+    installs = [step["run"] for step in verify["steps"] if "run" in step]
+    assert "ci/install_deps.sh --snapshot base release" in installs
+    assert verify["outputs"]["notes"] == "${{ steps.check.outputs.notes }}"
+
+
+def test_release_notes_come_from_the_verified_section() -> None:
+    publish = jobs(ROOT / ".github" / "workflows" / "release.yml")["publish"]
+    assemble = next(
+        step
+        for step in publish["steps"]
+        if step["name"] == "Assemble the assets"
+    )
+    assert assemble["env"]["NOTES"] == "${{ needs.verify.outputs.notes }}"
+    assert 'check_changelog.py --notes "${NOTES}"' in assemble["run"]

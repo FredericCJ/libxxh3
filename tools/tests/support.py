@@ -14,6 +14,7 @@ and the git hooks.
 """
 
 import dataclasses
+import json
 import os
 import pathlib
 import shutil
@@ -21,6 +22,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = TOOLS.parent
@@ -381,3 +383,191 @@ def signer_line(
 
 
 REVOKED_SIGNERS = "# Revoked keys, one public key per line.\n"
+
+
+def add_origin(repo: Repo, path: pathlib.Path) -> pathlib.Path:
+    """Give repo a bare remote named origin, with its branches and tags."""
+    subprocess.run(
+        [
+            "git",
+            "init",
+            "--quiet",
+            "--bare",
+            "--initial-branch=main",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    repo.git("remote", "add", "origin", str(path))
+    repo.git("push", "--quiet", "origin", "--all")
+    repo.git("push", "--quiet", "origin", "--tags")
+    repo.git("fetch", "--quiet", "origin")
+    return path
+
+
+# A gh that serves a simulated GitHub, kept in the JSON file $FAKE_GITHUB:
+# pull requests by head branch, and CI runs. It logs every call.
+FAKE_GH_PROGRAM = """\
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import urllib.parse
+
+state_path = pathlib.Path(os.environ["FAKE_GITHUB"])
+state = json.loads(state_path.read_text(encoding="utf-8"))
+arguments = sys.argv[1:]
+stdin = None
+if "--body-file" in arguments:
+    stdin = sys.stdin.read()
+state["calls"].append({"arguments": arguments, "stdin": stdin})
+
+
+def save():
+    state_path.write_text(json.dumps(state, indent=1), encoding="utf-8")
+
+
+def option(name):
+    return arguments[arguments.index(name) + 1]
+
+
+def answer(value):
+    save()
+    print(json.dumps(value))
+    sys.exit(0)
+
+
+def refuse(message):
+    save()
+    sys.exit(message)
+
+
+if state["broken"]:
+    refuse("gh: HTTP 502: Bad Gateway")
+if arguments[:2] == ["pr", "create"]:
+    head = option("--head")
+    commit = subprocess.run(
+        ["git", "rev-parse", f"refs/heads/{head}"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    number = len(state["prs"]) + 1
+    url = f"https://github.com/{option('--repo')}/pull/{number}"
+    state["prs"][head] = {
+        "number": number, "state": "OPEN", "url": url,
+        "headRefName": head, "headRefOid": commit,
+        "baseRefName": option("--base"), "isCrossRepository": False,
+        "title": option("--title"), "body": stdin,
+    }
+    save()
+    print(url)
+    sys.exit(0)
+if arguments[:2] == ["pr", "view"]:
+    pr = state["prs"].get(arguments[2])
+    if pr is None:
+        refuse(f'no pull requests found for branch "{arguments[2]}"')
+    answer(pr)
+if arguments[0] == "api":
+    url = urllib.parse.urlsplit(arguments[1])
+    query = urllib.parse.parse_qs(url.query)
+    parts = url.path.split("/")
+    if parts[3:5] == ["actions", "runs"]:
+        runs = [
+            {
+                "id": run["id"], "check_suite_id": 1000 + run["id"],
+                "path": run["workflow"], "event": run["event"],
+                "head_sha": run["commit"], "status": run["status"],
+                "conclusion": run["conclusion"],
+            }
+            for run in state["runs"]
+            if run["commit"] == query["head_sha"][0]
+        ]
+        answer({"total_count": len(runs), "workflow_runs": runs})
+    if parts[3] == "commits" and parts[5] == "check-runs":
+        checks = [
+            {
+                "id": 5000 + run["id"], "name": run["check"],
+                "head_sha": run["commit"], "status": run["status"],
+                "conclusion": run["conclusion"],
+                "started_at": run["started_at"],
+                "html_url": f"https://github.example/check/{run['id']}",
+                "app": {"slug": run["app"]},
+                "check_suite": {"id": 1000 + run["id"]},
+            }
+            for run in state["runs"]
+            if run["commit"] == parts[4]
+            and run["check"] == query["check_name"][0]
+        ]
+        answer({"total_count": len(checks), "check_runs": checks})
+refuse(f"fake gh: unexpected call {arguments}")
+"""
+
+
+class FakeGitHub:
+    """The simulated GitHub that FAKE_GH_PROGRAM serves."""
+
+    def __init__(self, path: pathlib.Path) -> None:
+        """Start with no pull request and no CI run."""
+        self.path = path
+        self.save({"prs": {}, "runs": [], "calls": [], "broken": False})
+
+    def load(self) -> dict[str, Any]:
+        """Return the state."""
+        state: dict[str, Any] = json.loads(
+            self.path.read_text(encoding="utf-8")
+        )
+        return state
+
+    def save(self, state: dict[str, Any]) -> None:
+        """Replace the state."""
+        self.path.write_text(json.dumps(state, indent=1), encoding="utf-8")
+
+    def ci(  # noqa: PLR0913 - one argument per field of a run
+        self,
+        commit: str,
+        conclusion: str | None = "success",
+        *,
+        workflow: str = ".github/workflows/ci.yml",
+        event: str = "pull_request",
+        check: str = "CI result",
+        app: str = "github-actions",
+    ) -> None:
+        """Record a CI run on commit; None means that it still runs."""
+        state = self.load()
+        number = len(state["runs"]) + 1
+        state["runs"].append(
+            {
+                "id": number,
+                "commit": commit,
+                "workflow": workflow,
+                "event": event,
+                "check": check,
+                "app": app,
+                "status": "in_progress" if conclusion is None else "completed",
+                "conclusion": conclusion,
+                "started_at": f"2026-12-06T10:{number:02d}:00Z",
+            }
+        )
+        self.save(state)
+
+    def pr(self, branch: str) -> dict[str, Any]:
+        """Return the pull request of a branch."""
+        pr: dict[str, Any] = self.load()["prs"][branch]
+        return pr
+
+    def update_pr(self, branch: str, **fields: object) -> None:
+        """Change fields of the pull request of a branch."""
+        state = self.load()
+        state["prs"][branch].update(fields)
+        self.save(state)
+
+    def break_down(self) -> None:
+        """Make every later gh call fail."""
+        state = self.load()
+        state["broken"] = True
+        self.save(state)
+
+    def calls(self) -> list[list[str]]:
+        """Return the arguments of every gh call so far."""
+        return [call["arguments"] for call in self.load()["calls"]]

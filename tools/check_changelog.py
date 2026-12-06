@@ -16,7 +16,10 @@ releases as "## [X.Y.Z] - YYYY-MM-DD" in descending version and date
 order, change types from the Keep a Changelog list in its order, and a
 link definition for every section. --release also requires VERSION to be
 the latest release. The second form prints the body of the VERSION
-section, which the release workflow uses as release notes.
+section, which the release workflow uses as release notes. VERSION may
+be Unreleased: a release candidate has no section of its own, and its
+notes are the [Unreleased] section as it stands (see
+doc/branching_and_release.md).
 """
 
 import argparse
@@ -48,7 +51,8 @@ RELEASE = re.compile(
     rf"## \[({SEMVER})\] - ([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"
 )
 LINK = re.compile(r"\[([^\]]+)\]: (\S+)")
-UNRELEASED_HEADING = "## [Unreleased]"
+UNRELEASED = "Unreleased"
+UNRELEASED_HEADING = f"## [{UNRELEASED}]"
 CHANGE_TYPE_PREFIX = "### "
 DESCRIPTION = (__doc__ or "").partition("\n")[0]
 
@@ -252,17 +256,35 @@ def check(text: str, release: str | None) -> list[str]:
     return problems
 
 
+def label(section: Section) -> str | None:
+    """Return Unreleased, the version of a release section, or None."""
+    if section.heading == UNRELEASED_HEADING:
+        return UNRELEASED
+    match = RELEASE.fullmatch(section.heading)
+    return match.group(1) if match else None
+
+
 def notes(text: str, version: str) -> str | None:
-    """Return the body of a release section, or None."""
+    """Return the body of the section of version, or None.
+
+    version may be Unreleased, for the changes of no release yet.
+    """
     sections, _ = parse(text)
-    for section in sections[1:]:
-        match = RELEASE.fullmatch(section.heading)
-        if match and match.group(1) == version:
+    for section in sections:
+        if label(section) == version:
             body = [
                 line for line in section.body if LINK.fullmatch(line) is None
             ]
             return "\n".join(body).strip() + "\n"
     return None
+
+
+def has_changes(text: str, version: str) -> bool:
+    """Tell whether the section of version lists at least one change."""
+    body = notes(text, version)
+    return body is not None and any(
+        line.startswith(CHANGE_TYPE_PREFIX) for line in body.splitlines()
+    )
 
 
 def parse_arguments() -> Options:
@@ -278,7 +300,9 @@ def parse_arguments() -> Options:
         help="require VERSION to be the latest release",
     )
     group.add_argument(
-        "--notes", metavar="VERSION", help="print the changes of VERSION"
+        "--notes",
+        metavar="VERSION",
+        help="print the changes of VERSION, which may be Unreleased",
     )
     return parser.parse_args(namespace=Options())
 

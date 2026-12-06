@@ -6,10 +6,11 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Characterization of tools/check_release.py.
 
-Caller: the verify job of the release workflow, with the pushed tag name
-and GITHUB_OUTPUT set; the later jobs read version and prerelease from it.
-Tags and commits are signed with throwaway keys; origin/* branches are
-plain remote-tracking refs, so nothing is fetched.
+Caller: the verify job of the release workflow, with --require-ci, the
+pushed tag name and GITHUB_OUTPUT set; the later jobs read version,
+prerelease and notes from it. Tags and commits are signed with throwaway
+keys; origin/* branches are plain remote-tracking refs, so nothing is
+fetched. The github fixture simulates GitHub for --require-ci.
 """
 
 import os
@@ -18,6 +19,7 @@ import pathlib
 import pytest
 
 from tests.support import (
+    FakeGitHub,
     Key,
     Repo,
     create_project,
@@ -26,7 +28,6 @@ from tests.support import (
     version_source,
 )
 
-USAGE = "Usage: tools/check_release.py TAG\n"
 TAG_NOT_VERIFIED = (
     "the signature of {} does not verify against .github/release_signers:"
 )
@@ -77,7 +78,7 @@ def test_release_may_be_published(
         [],
     )
     assert output.read_text(encoding="utf-8") == (
-        "earlier=1\nversion=1.0.0\nprerelease=false\n"
+        "earlier=1\nversion=1.0.0\nprerelease=false\nnotes=1.0.0\n"
     )
 
 
@@ -90,10 +91,9 @@ def test_prerelease_on_a_release_branch(
     tmp_path: pathlib.Path, maintainer: Key
 ) -> None:
     repo = create_project(
-        tmp_path / "repo",
-        maintainer,
-        [("1.1.0-rc.1", "2026-02-01"), ("1.0.0", "2026-01-01")],
+        tmp_path / "repo", maintainer, unreleased="### Added\n\n- A feature."
     )
+    repo.write(SOURCE, version_source("1.1.0-rc.1"))
     release(repo, maintainer, "v1.1.0-rc.1", "release/1.1")
     output = tmp_path / "github_output"
     assert run(repo, "v1.1.0-rc.1", output=output) == (
@@ -102,7 +102,7 @@ def test_prerelease_on_a_release_branch(
         [],
     )
     assert output.read_text(encoding="utf-8") == (
-        "version=1.1.0-rc.1\nprerelease=true\n"
+        "version=1.1.0-rc.1\nprerelease=true\nnotes=Unreleased\n"
     )
 
 
@@ -132,11 +132,15 @@ def test_tag_must_be_v_and_a_version(
     assert not output.exists()
 
 
-@pytest.mark.parametrize("arguments", [[], ["v1.0.0", "v1.0.1"]])
+@pytest.mark.parametrize(
+    "arguments", [[], ["v1.0.0", "v1.0.1"], ["--ci", "v1.0.0"]]
+)
 def test_usage(project: Repo, arguments: list[str]) -> None:
     result = project.tool("check_release.py", *arguments)
-    assert (result.returncode, result.stdout) == (1, "")
-    assert result.stderr == USAGE
+    assert (result.returncode, result.stdout) == (2, "")
+    assert result.stderr.startswith(
+        "usage: check_release.py [-h] [--require-ci] TAG\n"
+    )
 
 
 SOURCE = "cmake/Xxh3Version.cmake"
@@ -156,9 +160,7 @@ def test_prerelease_must_match_too(
     tmp_path: pathlib.Path, maintainer: Key
 ) -> None:
     repo = create_project(
-        tmp_path / "repo",
-        maintainer,
-        [("1.1.0-rc.1", "2026-02-01"), ("1.0.0", "2026-01-01")],
+        tmp_path / "repo", maintainer, unreleased="### Added\n\n- A feature."
     )
     repo.write(SOURCE, version_source("1.1.0"))
     release(repo, maintainer, "v1.1.0-rc.1")
@@ -343,7 +345,7 @@ def test_runs_in_its_own_repository(
     assert result.returncode == 0
 
 
-# Release signers and revocation.
+# Release signers, revocation and release candidates.
 
 
 def test_tag_needs_a_release_signer(
@@ -381,3 +383,87 @@ def test_revocation_list_must_exist(project: Repo, maintainer: Key) -> None:
         "accepts revoked keys"
     )
     assert run(project, "v1.0.0") == (1, "", [missing, missing])
+
+
+def candidate_project(path: pathlib.Path, key: Key, unreleased: str) -> Repo:
+    """1.0.0 is released; the source declares 1.1.0-rc.1."""
+    repo = create_project(path, key, unreleased=unreleased)
+    repo.write(SOURCE, version_source("1.1.0-rc.1"))
+    return repo
+
+
+def test_release_candidate_notes_are_the_unreleased_changes(
+    tmp_path: pathlib.Path, maintainer: Key
+) -> None:
+    repo = candidate_project(
+        tmp_path / "repo", maintainer, "### Added\n\n- A feature."
+    )
+    release(repo, maintainer, "v1.1.0-rc.1")
+    output = tmp_path / "github_output"
+    assert run(repo, "v1.1.0-rc.1", output=output)[0] == 0
+    assert output.read_text(encoding="utf-8") == (
+        "version=1.1.0-rc.1\nprerelease=true\nnotes=Unreleased\n"
+    )
+
+
+def test_release_candidate_needs_unreleased_changes(
+    tmp_path: pathlib.Path, maintainer: Key
+) -> None:
+    repo = candidate_project(tmp_path / "repo", maintainer, "")
+    release(repo, maintainer, "v1.1.0-rc.1")
+    assert run(repo, "v1.1.0-rc.1") == (
+        1,
+        "",
+        [
+            (
+                "check_release: CHANGELOG.md: [Unreleased] lists no changes; "
+                "they are the notes of a release candidate"
+            )
+        ],
+    )
+
+
+# --require-ci asks the simulated GitHub.
+
+
+def test_ci_must_have_passed(
+    project: Repo, maintainer: Key, github: FakeGitHub
+) -> None:
+    commit = release(project, maintainer)
+    assert run(project, "--require-ci", "v1.0.0") == (
+        1,
+        "",
+        [
+            (
+                "check_release: no CI result check of "
+                f".github/workflows/ci.yml ran on {commit}"
+            )
+        ],
+    )
+    github.ci(commit, "failure")
+    assert run(project, "--require-ci", "v1.0.0")[2] == [
+        (
+            f"check_release: CI result concluded failure on {commit}: "
+            "https://github.example/check/1"
+        )
+    ]
+    github.ci(commit, "success", event="push")
+    assert run(project, "--require-ci", "v1.0.0")[0] == 0
+
+
+def test_ci_question_may_fail(
+    project: Repo, maintainer: Key, github: FakeGitHub
+) -> None:
+    release(project, maintainer)
+    github.break_down()
+    status, stdout, stderr = run(project, "--require-ci", "v1.0.0")
+    assert (status, stdout) == (1, "")
+    assert stderr[0].startswith("check_release: gh api repos/")
+    assert stderr[0].endswith("failed: gh: HTTP 502: Bad Gateway")
+
+
+def test_ci_of_an_unknown_tag(project: Repo, github: FakeGitHub) -> None:
+    status, _, stderr = run(project, "--require-ci", "v1.0.0")
+    assert status == 1
+    assert stderr[-1] == "check_release: v1.0.0 names no commit"
+    assert github.calls() == []

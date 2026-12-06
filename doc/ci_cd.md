@@ -194,19 +194,25 @@ GitHub Pages. Releases also attach the documentation as an archive.
 
 ## Release workflow
 
-`tools/release.py` prepares a release: it bumps the version, rolls the
-changelog, and creates a signed commit and a signed annotated tag. Pushing the
-tag starts `release.yml`:
+`tools/release.py prepare` opens a release pull request, whose single commit
+sets the version and rolls the changelog. Once `CI result` has passed on that
+commit, `tools/release.py finish` signs a tag on it and pushes the branch and
+the tag together (see [branching and releases](branching_and_release.md)).
+The tag starts `release.yml`:
 
-1. **Verify** (`tools/check_release.py`). The tag must:
+1. **Verify** (`tools/check_release.py --require-ci`). The tag must:
    - be `v` followed by a version that the version source accepts;
    - be the version of `cmake/Xxh3Version.cmake`, pre-release included;
-   - have a changelog section;
+   - have release notes: its changelog section, or the `[Unreleased]`
+     section for a release candidate;
    - carry a valid signature by a key of `.github/release_signers`, and
      point to a commit with a valid signature by a key of
      `.github/allowed_signers`, neither key being revoked
      (see [signing keys](signing_keys.md));
-   - point to a commit of `main` or of `release/X.Y`.
+   - point to a commit of `main` or of `release/X.Y`;
+   - point to a commit on which `CI result` of `ci.yml` passed, as GitHub
+     reports it (`tools/github_ci.py`). Only this job may read the checks
+     and the workflow runs.
 2. **CI**: the whole CI workflow runs on the tagged commit.
 3. **Publish** (needs both). `tools/check_dist.py --release` must find the
    same full version in the name, the root directory and the version fields
@@ -218,8 +224,9 @@ tag starts `release.yml`:
    - `SHA256SUMS`;
    - build-provenance attestations for every archive.
 
-   Its notes are the changelog section. Versions with a pre-release suffix
-   are marked as pre-releases.
+   Its notes are the changelog section, or the `[Unreleased]` section for a
+   release candidate. Versions with a pre-release suffix are marked as
+   pre-releases.
 
 | Asset | Content |
 | --- | --- |

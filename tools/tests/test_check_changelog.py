@@ -298,9 +298,40 @@ def test_notes_of_a_release() -> None:
     assert check_changelog.notes(FULL, "2.0.0-rc.1") == "### Fixed\n\n- G.\n"
 
 
-def test_notes_of_unknown_or_unreleased() -> None:
+def test_notes_of_an_unknown_version() -> None:
     assert check_changelog.notes(TWO_RELEASES, "9.9.9") is None
-    assert check_changelog.notes(TWO_RELEASES, "Unreleased") is None
+    assert check_changelog.notes(TWO_RELEASES, "unreleased") is None
+
+
+def test_notes_of_the_unreleased_changes() -> None:
+    """A release candidate takes its notes from [Unreleased]."""
+    text = changelog([("1.0.0", "2026-01-01")], "### Fixed\n\n- A fix.")
+    assert (
+        check_changelog.notes(text, "Unreleased") == "### Fixed\n\n- A fix.\n"
+    )
+    assert check_changelog.has_changes(text, "Unreleased")
+    assert check_changelog.notes(TWO_RELEASES, "Unreleased") == "\n"
+    assert not check_changelog.has_changes(TWO_RELEASES, "Unreleased")
+    assert check_changelog.has_changes(TWO_RELEASES, "1.0.0")
+    assert not check_changelog.has_changes(TWO_RELEASES, "9.9.9")
+
+
+def test_cli_notes_of_the_unreleased_changes(
+    repo: Repo, tmp_path: pathlib.Path
+) -> None:
+    path = tmp_path / "CHANGELOG.md"
+    path.write_text(
+        changelog([("1.0.0", "2026-01-01")], "### Fixed\n\n- A fix."),
+        encoding="utf-8",
+    )
+    result = repo.tool(
+        "check_changelog.py", "--file", str(path), "--notes", "Unreleased"
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "### Fixed\n\n- A fix.\n",
+        "",
+    )
 
 
 def test_notes_drop_link_definitions_only() -> None:

@@ -30,6 +30,7 @@
 #   valgrind   Valgrind
 #   abi        libabigail tools (abidiff)
 #   repro      diffoscope, which explains why two archives differ
+#   release    GitHub CLI, which asks whether CI passed on a release commit
 #   i686       32-bit x86 GCC 15 cross toolchain (C and C++), sysroot and QEMU
 #   aarch64    AArch64 GCC 15 cross toolchain (C and C++), sysroot and QEMU
 #   riscv64    RV64 GCC 15/16 cross toolchains (C++ with 16), sysroot and QEMU
@@ -72,6 +73,9 @@ libc6-dev"
         repro)
             packages="${packages} diffoscope-minimal"
             ;;
+        release)
+            packages="${packages} gh"
+            ;;
         i686)
             packages="${packages} gcc-15-i686-linux-gnu g++-15-i686-linux-gnu \
 libc6-dev-i386-cross qemu-user"
@@ -95,7 +99,7 @@ qemu-user"
             ;;
         all)
             for profile in base gcc clang lint docs coverage valgrind abi \
-                repro aarch64 riscv64 s390x x86emu; do
+                repro release aarch64 riscv64 s390x x86emu; do
                 add_profile "${profile}"
             done
             # The i686 cross toolchain is only published for x86-64 hosts.

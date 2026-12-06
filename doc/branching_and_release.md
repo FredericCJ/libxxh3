@@ -4,20 +4,22 @@
 
 libxxh3 follows GitHub Flow:
 
-- `main` is always releasable. Repository rulesets protect it:
-  - for everyone, commits must be signed, history must be linear, and force
-    pushes and deletion are refused;
+- `main` is always releasable. Repository rulesets protect it, for
+  everyone, administrators included:
+  - commits must be signed, history must be linear, and force pushes and
+    deletion are refused;
   - the `CI result` check must have passed on a commit before it reaches
-    `main`. Repository administrators may push without it, because the
-    release commit is created on `main` itself. CI runs on every push to
-    `main`, and the release workflow runs it again before it publishes
-    anything.
+    `main`. Release commits are no exception: they come through a pull
+    request like any other change (see "Making a release" below). CI runs
+    again on every push to `main`, and the release workflow runs it once
+    more before it publishes anything.
 - Work happens on short-lived branches named after the change type,
   `<type>/<topic>`: `feat/stream-reset`, `fix/avx2-tail`, `docs/misra-plan`.
 - `release/X.Y` branches exist only to maintain an older minor version. One is
   created from the tag `vX.Y.Z` when a fix must be released for it. Fixes land
-  on `main` first and are then cherry-picked, with `git cherry-pick -x`. The
-  same rulesets protect these branches.
+  on `main` first and are then cherry-picked, with `git cherry-pick -x -S`,
+  in a pull request against the release branch. The same rulesets protect
+  these branches.
 
 A pull request is merged by fast-forward, so that the maintainer's signatures
 on the commits are preserved:
@@ -100,7 +102,7 @@ grammar is SemVer 2.0.0 without leading zeros, with `rc.N` (N >= 1) as the
 only pre-release; MINOR and PATCH stay below 100 and MAJOR below 1000, so
 that `XXH3_VERSION_NUMBER` is unambiguous. CMake validates it before
 `project()`, and `tools/version_source.py` applies the same grammar: its
-tests run both on the same versions. `tools/release.py` is the only tool
+tests run both on the same versions. `tools/release.py prepare` is the only tool
 that writes it.
 
 Every other version field derives from it:
@@ -123,9 +125,14 @@ release is published.
 
 ## Tags
 
-- A release is tagged `vX.Y.Z`; a release candidate is tagged `vX.Y.Z-rc.N`.
-- Tags are annotated and SSH-signed by a key of `.github/release_signers`.
-  The tag message is the changelog section.
+- A release is tagged `vX.Y.Z`; a release candidate is tagged `vX.Y.Z-rc.N`,
+  where N starts at 1 and has no leading zero.
+- `tools/release.py finish` creates every tag on the release commit that
+  passed CI. Tags are annotated and SSH-signed by a key of
+  `.github/release_signers`. The tag message is the release notes.
+- Versions only increase. A new version must be newer than every release
+  tag of its branch, and a release candidate never follows the release of
+  its own version.
 - Tags are never moved or deleted. A faulty release is superseded by a new
   version.
 - Repository rulesets protect `v*` tags: only repository administrators can
@@ -143,35 +150,98 @@ release is published.
   staged.
 - Git merges the changelog with the `union` driver, so that concurrent entries
   do not conflict.
+- A release candidate adds no section: its notes are the `[Unreleased]`
+  section as it stands. The stable release moves everything since the last
+  stable release into its own section, so promoting a candidate needs no
+  edit.
 
 ## Making a release
 
+A release is a change like any other: a pull request with a single commit
+that sets the version, and CI must pass on that commit before it is tagged.
+Nobody pushes a release commit to `main` directly.
+
 1. Check that `main` is green and that `[Unreleased]` lists every change.
-2. Preview, then run, the release script on an up-to-date `main` (or
-   `release/X.Y`):
+2. On an up-to-date `main`, preview the release, then prepare it:
 
    ```sh
-   tools/release.py --dry-run 1.1.0
-   tools/release.py 1.1.0
+   tools/release.py prepare --dry-run 1.1.0
+   tools/release.py prepare 1.1.0
    ```
 
-   The script refuses a smaller bump than the commits since the last tag call
-   for. It then:
-   - sets the version macros;
-   - turns `[Unreleased]` into `[1.1.0] - <date>` and updates the comparison
-     links;
-   - creates the signed commit `chore(release): 1.1.0` and the signed tag
-     `v1.1.0`.
-3. Push both at once:
+   `prepare` refuses a version that does not follow the existing tags, and a
+   smaller bump than the Conventional Commits since the last stable release
+   call for. It creates the branch `chore/release-1.1.0` with the signed
+   commit `chore(release): 1.1.0`. That commit sets the version source and,
+   for a stable version, moves `[Unreleased]` to `[1.1.0] - <date>`.
+   `prepare` then pushes the branch and opens its pull request.
+3. CI runs on the pull request. Its ABI job refuses an incompatible change
+   unless the version source has a new MAJOR version. Review the pull
+   request.
+4. When `CI result` is green on its head, finish the release:
 
    ```sh
-   git push --atomic origin main v1.1.0
+   tools/release.py finish --dry-run 1.1.0
+   tools/release.py finish 1.1.0
    ```
 
-4. The release workflow verifies the tag and runs the full CI. It then
-   publishes the GitHub release with the packages, the documentation, the
-   source archive, `SHA256SUMS` and provenance attestations (see
-   [CI/CD](ci_cd.md)). CI built every archive, and rebuilt it identically
-   on another runner (see [reproducible builds](reproducibility.md)).
+   `finish` checks the pull request and the signature of the release commit.
+   The commit must sit directly on `main`, and the latest `CI result` check
+   of `ci.yml` on that exact commit must have passed. `finish` then signs
+   the tag `v1.1.0` and pushes `main` and the tag in one atomic push; GitHub
+   marks the pull request as merged. [Signing keys](signing_keys.md)
+   explains which keys may sign.
+5. The release workflow checks the tag again, including the CI result of
+   its commit. It runs the full CI, then publishes the GitHub release with
+   the packages, the documentation, the source archive, `SHA256SUMS` and
+   provenance attestations (see [CI/CD](ci_cd.md)). CI built every archive,
+   and rebuilt each one identically on another runner (see
+   [reproducible builds](reproducibility.md)).
 
-A patch release of an older line works the same way, from `release/X.Y`.
+### Release candidates
+
+`tools/release.py prepare 1.1.0-rc.1` prepares a release candidate in the
+same way. Its commit only sets the version: the release notes are the
+`[Unreleased]` section, and the GitHub release is marked as a pre-release.
+Fixes found in the candidate land on `main` with their changelog entries.
+`1.1.0-rc.2` follows the same path, then `1.1.0`, whose section gathers
+every change since 1.0.0.
+
+### When main moves first
+
+`finish` refuses when `main` has moved since the release commit was made:
+CI tested that commit on top of the old `main`, not the new one. Delete the
+release branch, locally and on GitHub, which closes the pull request. Then
+run `prepare` again: it makes a new commit and a new pull request, and CI
+runs again. No branch is rebased.
+
+### When the release commit changes the workflows
+
+CI on a pull request runs the workflows of the pull request itself, so a
+release commit that changes `.github/` could change the check that approves
+it. `finish` refuses such a commit unless `--workflows-reviewed` states
+that a maintainer reviewed those changes. `prepare` never makes such a
+commit; it can only come from someone adding one by hand.
+
+### Patch release of an older line
+
+When users cannot upgrade to the latest minor version, a fix may also be
+released on an older line X.Y. The [security policy](../SECURITY.md) lists
+the supported lines.
+
+1. If `release/X.Y` does not exist, create it from the commit of the
+   latest tag of the line, `vX.Y.Z`.
+2. The fix lands on `main` first. Backport it in a pull request against
+   `release/X.Y`, with `git cherry-pick -x -S <commit>`: `-x` records the
+   original commit in the message, and `-S` signs the copy.
+3. Run `tools/release.py prepare` with the next patch version on an
+   up-to-date `release/X.Y`, then `finish`, as above.
+
+### Break glass
+
+Sometimes a security fix must ship while CI cannot pass for a reason
+outside the change, such as a GitHub outage or a broken pinned package. In
+that case, wait for the outage to end, or repair the pin in a pull request
+of its own (see [reproducible builds](reproducibility.md)). No tool skips
+the CI requirement, and the rulesets give nobody a bypass: every tag is on
+a commit that passed CI. The security advisory records the delay.

@@ -13,7 +13,15 @@ from collections.abc import Iterator
 
 import pytest
 
-from tests.support import Key, Repo, create_repo, make_key, write_program
+from tests.support import (
+    FAKE_GH_PROGRAM,
+    FakeGitHub,
+    Key,
+    Repo,
+    create_repo,
+    make_key,
+    write_program,
+)
 
 # Variables that would leak the user's or the CI runner's state into git,
 # ssh-keygen or the tools.
@@ -98,6 +106,22 @@ def stranger(tmp_path: pathlib.Path, ssh_keygen: None) -> Key:
     """A throwaway key that no allowed_signers file lists."""
     del ssh_keygen
     return make_key(tmp_path / "keys", "stranger", "stranger@example.com")
+
+
+@pytest.fixture
+def github(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> FakeGitHub:
+    """A simulated GitHub, served by a fake gh first on the PATH.
+
+    It replaces the gh of the isolated fixture, which refuses every call.
+    """
+    fake = FakeGitHub(tmp_path / "github.json")
+    directory = tmp_path / "github-bin"
+    write_program(directory / "gh", FAKE_GH_PROGRAM)
+    monkeypatch.setenv("FAKE_GITHUB", str(fake.path))
+    monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
+    return fake
 
 
 @pytest.fixture
