@@ -722,6 +722,84 @@ def test_public_header_include_spellings(
     )
 
 
+# Header templates, which CMake configures into headers.
+
+TEMPLATE = HEADER.replace(
+    "#include <stdint.h>\n",
+    "#include <stdint.h>\n\n/** Generated number. */\n"
+    "#define SAMPLE_NUMBER (@SAMPLE_NUMBER@U)\n",
+)
+
+
+def test_header_template_is_checked_as_its_header(
+    tmp_path: pathlib.Path,
+) -> None:
+    repo = make(tmp_path, {"inc/libxxh3/sample_ver.h.in": TEMPLATE})
+    result = repo.tool("check_style.py")
+    assert (result.returncode, result.stdout) == (0, "")
+    assert result.stderr == summary(3, 0)
+    selected = repo.tool("check_style.py", "inc/libxxh3/sample_ver.h.in")
+    assert (selected.returncode, selected.stderr) == (0, summary(1, 0))
+
+
+def test_header_template_findings(tmp_path: pathlib.Path) -> None:
+    unguarded = TEMPLATE.replace("#ifndef SAMPLE_H\n#define SAMPLE_H\n", "")
+    repo = make(
+        tmp_path,
+        {
+            "inc/libxxh3/Bad-Name.h.in": TEMPLATE,
+            "inc/libxxh3/string.h.in": TEMPLATE,
+            "inc/libxxh3/unguarded.h.in": unguarded,
+        },
+    )
+    result = repo.tool("check_style.py")
+    assert result.returncode == 1
+    assert lines(result.stdout) == [
+        (
+            "inc/libxxh3/Bad-Name.h.in:1: BARR 4.1.a: module name is not "
+            "lowercase letters, digits and underscores"
+        ),
+        (
+            "inc/libxxh3/string.h.in:1: BARR 4.1.c: header name of a C or "
+            "C++ standard library header"
+        ),
+        (
+            "inc/libxxh3/unguarded.h.in:1: BARR 4.2.b: header without a "
+            "guard against multiple inclusion"
+        ),
+    ]
+
+
+def test_public_header_may_include_a_generated_header(
+    tmp_path: pathlib.Path,
+) -> None:
+    public = HEADER.replace(
+        "#include <stdint.h>\n",
+        '#include <stdint.h>\n#include "libxxh3/sample_ver.h"\n'
+        '#include "libxxh3/missing.h"\n',
+    )
+    repo = make(
+        tmp_path,
+        {
+            "inc/libxxh3/sample.h": public,
+            "inc/libxxh3/sample_ver.h.in": TEMPLATE,
+        },
+    )
+    result = repo.tool("check_style.py", "inc/libxxh3/sample.h")
+    assert result.returncode == 1
+    assert result.stdout == (
+        f"inc/libxxh3/sample.h:{line_of(public, 'missing.h')}: BARR 4.2.d: "
+        "public header includes a private header: libxxh3/missing.h\n"
+    )
+
+
+def test_module_path() -> None:
+    template = pathlib.Path("inc/libxxh3/xxh3_version.h.in")
+    header = pathlib.Path("inc/libxxh3/xxh3.h")
+    assert check_style.module_path(template) == template.with_suffix("")
+    assert check_style.module_path(header) == header
+
+
 @pytest.mark.parametrize(
     "path", ["test/sample_test.c", "bench/sample_bench.c", "src/xxh3_cpu.c"]
 )

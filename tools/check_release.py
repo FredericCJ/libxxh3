@@ -10,8 +10,11 @@
 Usage: tools/check_release.py TAG
 
 TAG must:
-1. be "v" followed by a SemVer 2.0.0 version, such as v1.2.0 or v2.0.0-rc.1;
-2. match the XXH3_VERSION_* macros of inc/libxxh3/xxh3.h;
+1. be "v" followed by a version that the version source can hold
+   (tools/version_source.py): vX.Y.Z or vX.Y.Z-rc.N, such as v1.2.0 or
+   v2.0.0-rc.1;
+2. be the version that cmake/Xxh3Version.cmake declares, pre-release
+   included;
 3. have a section in CHANGELOG.md, which must pass tools/check_changelog.py;
 4. be an annotated tag whose signature, and that of its commit, verify
    against .github/allowed_signers;
@@ -24,16 +27,15 @@ are written there for the later jobs.
 
 import os
 import pathlib
-import re
 import subprocess
 import sys
 from typing import NamedTuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_changelog
+import version_source
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-HEADER = ROOT / "inc" / "libxxh3" / "xxh3.h"
 CHANGELOG = ROOT / "CHANGELOG.md"
 SIGNERS = ROOT / ".github" / "allowed_signers"
 # The program name and TAG.
@@ -65,14 +67,16 @@ def git(*arguments: str) -> tuple[int, str]:
     return result.returncode, result.stdout + result.stderr
 
 
-def header_version() -> str:
-    """Return the version given by the macros of the public header."""
-    text = HEADER.read_text(encoding="utf-8")
-    numbers = []
-    for name in ("MAJOR", "MINOR", "PATCH"):
-        match = re.search(rf"#define XXH3_VERSION_{name} \(([0-9]+)U\)", text)
-        numbers.append(match.group(1) if match else "?")
-    return ".".join(numbers)
+def source_problems(version: str) -> list[str]:
+    """Return a problem unless the version source declares version."""
+    try:
+        declared = version_source.read().text
+    except version_source.SourceError as error:
+        return [str(error)]
+    if declared != version:
+        name = version_source.NAME
+        return [f"{name} declares version {declared}, the tag {version}"]
+    return []
 
 
 def signature_problems(tag: str) -> list[str]:
@@ -112,23 +116,15 @@ def branch_problems(tag: str, core: str) -> list[str]:
 def check(tag: str) -> Verdict:
     """Return the version, whether it is a pre-release, and the problems."""
     version = tag.removeprefix("v")
-    if (
-        not tag.startswith("v")
-        or re.fullmatch(check_changelog.SEMVER, version) is None
-    ):
+    parsed = version_source.parse(version) if tag.startswith("v") else None
+    if parsed is None:
         return Verdict(
             version=version,
             prerelease=False,
-            problems=[f"{tag} is not v<SemVer 2.0.0 version>"],
+            problems=[f"{tag} is not vX.Y.Z or vX.Y.Z-rc.N"],
         )
-    core = version.split("-")[0].split("+")[0]
-    prerelease = "-" in version.split("+")[0]
 
-    problems = []
-    if header_version() != core:
-        problems.append(
-            f"xxh3.h declares version {header_version()}, the tag {core}"
-        )
+    problems = source_problems(version)
     problems.extend(
         f"CHANGELOG.md: {problem}"
         for problem in check_changelog.check(
@@ -136,8 +132,10 @@ def check(tag: str) -> Verdict:
         )
     )
     problems.extend(signature_problems(tag))
-    problems.extend(branch_problems(tag, core))
-    return Verdict(version=version, prerelease=prerelease, problems=problems)
+    problems.extend(branch_problems(tag, parsed.core))
+    return Verdict(
+        version=version, prerelease=parsed.prerelease, problems=problems
+    )
 
 
 def write_outputs(version: str, *, prerelease: bool) -> None:

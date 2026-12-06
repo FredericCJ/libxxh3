@@ -457,7 +457,9 @@ def test_docs_gate_reads_the_build_doxyfile(
     assert call["arguments"] == ["-"]
     settings = str(call["stdin"]).splitlines()
     assert settings[0] == "PROJECT_NAME = libxxh3"
-    assert settings[1] == f"INPUT = {repo.path / 'inc'} {fixture}"
+    assert settings[1] == (
+        f"INPUT = {repo.path / 'inc'} {build / 'inc'} {fixture}"
+    )
     assert settings[2:4] == ["EXCLUDE =", "USE_MDFILE_AS_MAINPAGE ="]
 
 

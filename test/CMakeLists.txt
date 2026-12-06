@@ -21,8 +21,9 @@
 add_library(xxh3_test_support STATIC golden_vectors.c test_support.c)
 target_include_directories(
     xxh3_test_support
-    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${libxxh3_SOURCE_DIR}/inc"
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" ${XXH3_PUBLIC_INCLUDE_DIRS}
 )
+add_dependencies(xxh3_test_support xxh3_version_header)
 xxh3_target_warnings(xxh3_test_support)
 
 # A test program linked with one variant of the library.

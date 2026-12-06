@@ -42,22 +42,8 @@
 
 #include <stddef.h>
 
-/**
- * @name Library version
- * @brief Semantic Versioning 2.0.0 components of this header.
- * @{
- */
-/** Incremented for incompatible API or ABI changes. */
-#define XXH3_VERSION_MAJOR (1U)
-/** Incremented for backward-compatible additions. */
-#define XXH3_VERSION_MINOR (0U)
-/** Incremented for backward-compatible fixes. */
-#define XXH3_VERSION_PATCH (0U)
-/** Version as one number: MAJOR * 10000 + MINOR * 100 + PATCH. */
-#define XXH3_VERSION_NUMBER                                                    \
-    (((XXH3_VERSION_MAJOR * 10000U) + (XXH3_VERSION_MINOR * 100U))             \
-     + XXH3_VERSION_PATCH)
-/** @} */
+/* Generated in the build tree, so found through the include path. */
+#include "libxxh3/xxh3_version.h"
 
 /**
  * @name Algorithm sizes

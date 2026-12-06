@@ -10,13 +10,14 @@
 Usage: tools/release.py [--dry-run] [--date YYYY-MM-DD] [--force]
                         [--trailer TRAILER]... VERSION
 
-VERSION is a SemVer 2.0.0 version without the v prefix, such as 1.2.0 or
+VERSION has no v prefix and follows the grammar of the version source
+(tools/version_source.py): X.Y.Z or X.Y.Z-rc.N, such as 1.2.0 or
 2.0.0-rc.1. The script:
 1. checks that the working tree is clean, that HEAD is on main or on a
    release/X.Y branch and that the tag vVERSION does not exist;
 2. derives the smallest valid bump from the Conventional Commits since
    the previous tag and refuses a smaller one (--force overrides);
-3. sets XXH3_VERSION_MAJOR, _MINOR and _PATCH in inc/libxxh3/xxh3.h;
+3. sets the version in cmake/Xxh3Version.cmake, the version source;
 4. moves the [Unreleased] changes of CHANGELOG.md to a VERSION section
    dated today (UTC) and updates the comparison links;
 5. commits "chore(release): VERSION" and creates the annotated tag
@@ -38,12 +39,12 @@ from typing import Literal
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_changelog
+import version_source
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-HEADER = ROOT / "inc" / "libxxh3" / "xxh3.h"
+SOURCE = version_source.SOURCE
 CHANGELOG = ROOT / "CHANGELOG.md"
 REPOSITORY = check_changelog.REPOSITORY
-VERSION = re.compile(check_changelog.SEMVER)
 BREAKING = re.compile(
     r"^[a-z]+(\([^()]*\))?!:|^BREAKING[ -]CHANGE: ", re.MULTILINE
 )
@@ -52,7 +53,6 @@ DESCRIPTION = (__doc__ or "").partition("\n")[0]
 Bump = Literal["major", "minor", "patch"]
 # The index, in MAJOR.MINOR.PATCH, of the number that each bump raises.
 BUMP_POSITION: dict[Bump, int] = {"major": 0, "minor": 1, "patch": 2}
-VERSION_MACROS = ("MAJOR", "MINOR", "PATCH")
 
 
 class Options(argparse.Namespace):
@@ -154,18 +154,15 @@ def check_bump(old: str, new: str, bump: Bump) -> str | None:
     return None
 
 
-def bump_header(text: str, version: str) -> str:
-    """Set the version macros of the public header."""
-    numbers = version.partition("-")[0].split(".")
-    for name, number in zip(VERSION_MACROS, numbers, strict=True):
-        text, count = re.subn(
-            rf"(#define XXH3_VERSION_{name} \()[0-9]+(U\))",
-            rf"\g<1>{number}\g<2>",
-            text,
-        )
-        if count != 1:
-            sys.exit(f"release: XXH3_VERSION_{name} not found in xxh3.h")
-    return text
+def set_version(text: str, version: str) -> str:
+    """Return the text of the version source, set to version."""
+    parsed = version_source.parse(version)
+    if parsed is None:
+        sys.exit(f"release: invalid version {version}")
+    try:
+        return version_source.replace(text, parsed)
+    except version_source.SourceError as error:
+        sys.exit(f"release: {error}")
 
 
 def roll_changelog(text: str, version: str, date: str, tag: str | None) -> str:
@@ -217,8 +214,11 @@ def parse_arguments() -> Options:
         "'Co-Authored-By: Name <address>'",
     )
     options = parser.parse_args(namespace=Options())
-    if VERSION.fullmatch(options.version) is None:
-        parser.error(f"{options.version} is not a SemVer 2.0.0 version")
+    if version_source.parse(options.version) is None:
+        parser.error(
+            f"{options.version} is not a version X.Y.Z or X.Y.Z-rc.N "
+            "(see tools/version_source.py)"
+        )
     return options
 
 
@@ -249,7 +249,7 @@ def commit_and_tag(
     version: str, notes: str | None, trailer: list[str]
 ) -> None:
     """Commit the staged release files and create the signed tag."""
-    git("add", "--", str(HEADER), str(CHANGELOG))
+    git("add", "--", str(SOURCE), str(CHANGELOG))
     trailers = [
         argument for value in trailer for argument in ("--trailer", value)
     ]
@@ -275,10 +275,13 @@ def main() -> int:
     version = options.version
     branch, tag = check_repository(version, force=options.force)
 
-    old_header = HEADER.read_text(encoding="utf-8")
+    try:
+        old_source = SOURCE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        sys.exit(f"release: {version_source.NAME} is missing")
     old_changelog = CHANGELOG.read_text(encoding="utf-8")
     changes = (
-        Change(HEADER, old_header, bump_header(old_header, version)),
+        Change(SOURCE, old_source, set_version(old_source, version)),
         Change(
             CHANGELOG,
             old_changelog,

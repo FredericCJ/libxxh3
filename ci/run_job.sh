@@ -37,6 +37,14 @@ style()
     git ls-files --cached --others --exclude-standard -- "*.c" "*.h" \
         ':(exclude)test/gates/*' \
         | xargs clang-format --dry-run -Werror
+    # A header template (*.h.in) is not C until CMake configures it:
+    # format the version header that the build generates and installs.
+    generated="$(mktemp -d)"
+    cmake -D "XXH3_VERSION_HEADER=${generated}/xxh3_version.h" \
+        -P cmake/Xxh3VersionHeader.cmake
+    clang-format --dry-run -Werror --style=file:.clang-format \
+        "${generated}/xxh3_version.h"
+    rm -r "${generated}"
     python3 tools/check_style.py
     python3 tools/check_changelog.py
 }

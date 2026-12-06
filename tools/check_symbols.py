@@ -13,7 +13,8 @@ The functions declared by the public headers (inc/libxxh3/*.h) and the
 global names of the version script (src/libxxh3.map) must be the same
 set. Then, for each LIBRARY:
 - a shared library (.so) must export exactly that set, each name bound
-  to a version of the script, and have the SONAME libxxh3.so.<major>;
+  to a version of the script, and have the SONAME libxxh3.so.<major>,
+  where <major> comes from the version source, cmake/Xxh3Version.cmake;
 - a static library (.a) must define the whole set, and every other
   external name it defines must carry a libxxh3 prefix, so that it cannot
   clash with a client's names (reserved names, which the compiler
@@ -30,6 +31,9 @@ import re
 import shutil
 import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import version_source
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HEADERS = sorted((ROOT / "inc" / "libxxh3").glob("*.h"))
@@ -203,18 +207,6 @@ def check_static(
     return problems
 
 
-def major_version() -> str:
-    """Return XXH3_VERSION_MAJOR from the public header.
-
-    Raise LookupError when the header does not define it.
-    """
-    text = (ROOT / "inc" / "libxxh3" / "xxh3.h").read_text("utf-8")
-    match = re.search(r"#define XXH3_VERSION_MAJOR \(([0-9]+)U\)", text)
-    if match is None:
-        raise LookupError("XXH3_VERSION_MAJOR is not defined in xxh3.h")
-    return match.group(1)
-
-
 def check_library(
     tools: Binutils, library: pathlib.Path, interface: Interface
 ) -> list[str]:
@@ -222,7 +214,11 @@ def check_library(
     if library.suffix == ".a":
         return check_static(tools.nm, library, interface.functions)
     if ".so" in library.suffixes:
-        return check_shared(tools, library, interface, major_version())
+        try:
+            major = str(version_source.read().major)
+        except version_source.SourceError as error:
+            return [f"{library.name}: no SONAME to expect: {error}"]
+        return check_shared(tools, library, interface, major)
     return [f"{library}: neither .a nor .so"]
 
 

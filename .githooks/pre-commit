@@ -18,9 +18,12 @@ status=0
 
 git diff --cached --check || status=1
 
-# The gate fixtures (test/gates) are noncompliant on purpose.
+# The gate fixtures (test/gates) are noncompliant on purpose. Header
+# templates (*.h.in) are not C until CMake configures them, so clang-format
+# skips them; the style job formats the generated header instead.
 files="$(git diff --cached --name-only --diff-filter=ACMR -- '*.c' '*.h' \
     ':(exclude)test/gates/*')"
+templates="$(git diff --cached --name-only --diff-filter=ACMR -- '*.h.in')"
 if [ -n "${files}" ]; then
     if command -v clang-format >/dev/null 2>&1; then
         # shellcheck disable=SC2086 # one argument per file is intended
@@ -28,8 +31,10 @@ if [ -n "${files}" ]; then
     else
         echo "pre-commit: clang-format not found, format not checked" >&2
     fi
+fi
+if [ -n "${files}${templates}" ]; then
     # shellcheck disable=SC2086
-    python3 tools/check_style.py ${files} || status=1
+    python3 tools/check_style.py ${files} ${templates} || status=1
 fi
 
 if git diff --cached --name-only | grep -qx 'CHANGELOG.md'; then

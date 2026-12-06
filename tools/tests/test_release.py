@@ -25,13 +25,14 @@ from tests.support import (
     Repo,
     changelog,
     create_project,
-    header_text,
     lines,
+    version_source,
 )
 
 UNRELEASED = "### Fixed\n\n- A short input is handled."
 NOTES = "### Fixed\n\n- A short input is handled.\n"
 CALL_FOR = "the commits since"
+SOURCE = "cmake/Xxh3Version.cmake"
 
 
 @pytest.fixture
@@ -51,7 +52,7 @@ def state(repo: Repo) -> tuple[str, str, str, str]:
         repo.git("rev-parse", "HEAD"),
         repo.git("tag", "--list"),
         repo.git("status", "--porcelain"),
-        repo.read("CHANGELOG.md") + repo.read("inc/libxxh3/xxh3.h"),
+        repo.read("CHANGELOG.md") + repo.read(SOURCE),
     )
 
 
@@ -67,20 +68,16 @@ def dry_run(repo: Repo, *arguments: str) -> tuple[int, str, str]:
 # Blank context lines of a unified diff hold one space.
 DRY_RUN = "\n".join(
     [
-        "--- a/inc/libxxh3/xxh3.h",
-        "+++ b/inc/libxxh3/xxh3.h",
-        "@@ -14,7 +14,7 @@",
+        f"--- a/{SOURCE}",
+        f"+++ b/{SOURCE}",
+        "@@ -2,6 +2,6 @@",
+        " # Copyright (c) 2026 FredericCJF",
         " ",
-        " #define XXH3_VERSION_MINOR (0U)",
+        " # The version of libxxh3.",
+        '-set(XXH3_VERSION "1.0.0")',
+        '+set(XXH3_VERSION "1.0.1")',
         " ",
-        "-#define XXH3_VERSION_PATCH (0U)",
-        "+#define XXH3_VERSION_PATCH (1U)",
-        " ",
-        (
-            " /* xxh3_commented_out(void) is in a comment, so it is not "
-            "declared. */"
-        ),
-        " unsigned xxh3_version_number(void);",
+        " # The grammar check of the real file follows.",
         "--- a/CHANGELOG.md",
         "+++ b/CHANGELOG.md",
         "@@ -3,6 +3,8 @@",
@@ -146,9 +143,7 @@ def test_release_commit_and_tag(project: Repo) -> None:
         "libxxh3 1.0.1\n\n- A short input is handled.\n"
         "-----BEGIN SSH SIGNATURE-----\n"
     )
-    assert "#define XXH3_VERSION_PATCH (1U)" in project.read(
-        "inc/libxxh3/xxh3.h"
-    )
+    assert project.read(SOURCE) == version_source("1.0.1")
     expected = changelog([("1.0.1", "2026-03-01"), ("1.0.0", "2026-01-01")])
     assert project.read("CHANGELOG.md") == expected.replace(
         "### Added\n\n- The features of 1.0.1.", UNRELEASED
@@ -174,7 +169,7 @@ def test_first_release(tmp_path: pathlib.Path, maintainer: Key) -> None:
         f"[unreleased]: {REPOSITORY}/compare/v1.0.0...HEAD\n"
         f"[1.0.0]: {REPOSITORY}/releases/tag/v1.0.0\n"
     )
-    assert repo.read("inc/libxxh3/xxh3.h") == header_text(1, 0, 0)
+    assert repo.read(SOURCE) == version_source("1.0.0")
     assert repo.git("describe", "--tags") == "v1.0.0\n"
 
 
@@ -269,12 +264,27 @@ def test_breaking_change_before_1_0_needs_a_minor_bump(
     assert dry_run(repo, "0.2.0")[0] == 0
 
 
-@pytest.mark.parametrize("version", ["1.0", "v1.0.1", "1.0.1+build", "01.0.0"])
-def test_version_must_be_semver(project: Repo, version: str) -> None:
+@pytest.mark.parametrize(
+    "version",
+    [
+        "1.0",
+        "v1.0.1",
+        "1.0.1+build",
+        "01.0.0",
+        "1.0.1-beta.1",
+        "1.0.1-rc.0",
+        "1.0.1-rc.01",
+        "1.100.0",
+    ],
+)
+def test_version_must_follow_the_grammar(project: Repo, version: str) -> None:
     status, stdout, stderr = dry_run(project, version)
     assert (status, stdout) == (2, "")
     assert stderr.startswith("usage: release.py")
-    assert stderr.endswith(f"error: {version} is not a SemVer 2.0.0 version\n")
+    assert stderr.endswith(
+        f"error: {version} is not a version X.Y.Z or X.Y.Z-rc.N "
+        "(see tools/version_source.py)\n"
+    )
 
 
 def test_version_is_required(project: Repo) -> None:
@@ -286,7 +296,7 @@ def test_version_is_required(project: Repo) -> None:
 def test_tree_must_be_clean(project: Repo) -> None:
     project.write("untracked.txt", "fine\n")
     assert dry_run(project, "1.0.1")[0] == 0
-    project.write("inc/libxxh3/xxh3.h", header_text(1, 0, 0) + "\n")
+    project.write(SOURCE, version_source() + "\n")
     assert dry_run(project, "1.0.1") == (
         1,
         "",
@@ -377,15 +387,36 @@ def test_unreleased_link_is_required(project: Repo) -> None:
     )
 
 
-@pytest.mark.parametrize("macro", ["MAJOR", "MINOR", "PATCH"])
-def test_version_macros_are_required(project: Repo, macro: str) -> None:
-    text = header_text().replace(f"XXH3_VERSION_{macro}", "XXH3_OTHER")
-    project.write("inc/libxxh3/xxh3.h", text)
-    project.commit("build: rename a macro")
+@pytest.mark.parametrize(
+    ("text", "count"),
+    [
+        (version_source().replace("XXH3_VERSION", "XXH3_OTHER"), 0),
+        (version_source() + 'set(XXH3_VERSION "1.0.0")\n', 2),
+    ],
+)
+def test_version_source_must_declare_one_version(
+    project: Repo, text: str, count: int
+) -> None:
+    project.write(SOURCE, text)
+    project.commit("build: break the version source")
     assert dry_run(project, "1.0.1") == (
         1,
         "",
-        f"release: XXH3_VERSION_{macro} not found in xxh3.h\n",
+        (
+            f"release: {SOURCE}: {count} set(XXH3_VERSION ...) lines "
+            "instead of 1\n"
+        ),
+    )
+
+
+def test_version_source_must_exist(project: Repo) -> None:
+    project.git("rm", "--quiet", SOURCE)
+    project.commit("build: drop the version source")
+    result = project.tool("release.py", "--dry-run", "1.0.1")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        1,
+        "",
+        f"release: {SOURCE} is missing\n",
     )
 
 
@@ -448,19 +479,25 @@ def test_check_bump(
     assert release.check_bump(old, new, bump) == problem
 
 
-def test_bump_header() -> None:
-    assert release.bump_header(header_text(), "2.3.4-rc.1") == header_text(
-        2, 3, 4
+def test_set_version() -> None:
+    assert release.set_version(version_source(), "2.3.4-rc.1") == (
+        version_source("2.3.4-rc.1")
     )
 
 
-def test_bump_header_needs_each_macro_once() -> None:
-    text = header_text() + "#define XXH3_VERSION_MINOR (0U)\n"
+def test_set_version_needs_one_declaration() -> None:
+    text = version_source() + 'set(XXH3_VERSION "1.0.0")\n'
     with pytest.raises(SystemExit) as error:
-        release.bump_header(text, "1.1.0")
-    assert (
-        error.value.code == "release: XXH3_VERSION_MINOR not found in xxh3.h"
+        release.set_version(text, "1.1.0")
+    assert error.value.code == (
+        f"release: {SOURCE}: 2 set(XXH3_VERSION ...) lines instead of 1"
     )
+
+
+def test_set_version_rejects_an_invalid_version() -> None:
+    with pytest.raises(SystemExit) as error:
+        release.set_version(version_source(), "1.1")
+    assert error.value.code == "release: invalid version 1.1"
 
 
 def test_roll_changelog() -> None:

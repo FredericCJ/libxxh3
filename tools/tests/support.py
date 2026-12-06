@@ -39,6 +39,11 @@ C_LICENSE = """\
  */
 """
 
+CMAKE_LICENSE = """\
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+"""
+
 
 @dataclasses.dataclass(frozen=True)
 class Key:
@@ -99,23 +104,27 @@ def write_program(path: pathlib.Path, source: str) -> pathlib.Path:
     return path
 
 
-def header_text(major: int = 1, minor: int = 0, patch: int = 0) -> str:
-    """A public header with the version macros and two functions."""
+def header_text() -> str:
+    """A public header that declares two functions."""
     return f"""{C_LICENSE}
 #ifndef XXH3_H
 #define XXH3_H
-
-#define XXH3_VERSION_MAJOR ({major}U)
-
-#define XXH3_VERSION_MINOR ({minor}U)
-
-#define XXH3_VERSION_PATCH ({patch}U)
 
 /* xxh3_commented_out(void) is in a comment, so it is not declared. */
 unsigned xxh3_version_number(void);
 int xxh3_hash64(void const *p_data, unsigned size);
 
 #endif /* XXH3_H */
+"""
+
+
+def version_source(version: str = "1.0.0") -> str:
+    """A version source, cmake/Xxh3Version.cmake, that declares version."""
+    return f"""{CMAKE_LICENSE}
+# The version of libxxh3.
+set(XXH3_VERSION "{version}")
+
+# The grammar check of the real file follows.
 """
 
 
@@ -296,20 +305,17 @@ def create_project(
     releases: Sequence[tuple[str, str]] = (("1.0.0", "2026-01-01"),),
     unreleased: str = "",
 ) -> Repo:
-    """A repository with a header, a changelog and a trusted key.
+    """A repository with a version source, a changelog and a trusted key.
 
     git signs with key by default in this repository, as tools/release.py
-    expects of the maintainer's clone. The header declares the version of
-    the first release, or 0.0.0.
+    expects of the maintainer's clone. The version source declares the
+    version of the first release, or 0.0.0.
     """
     version = releases[0][0] if releases else "0.0.0"
-    major, minor, patch = version.split("-")[0].split(".")
     repo = create_repo(
         path,
         {
-            "inc/libxxh3/xxh3.h": header_text(
-                int(major), int(minor), int(patch)
-            ),
+            "cmake/Xxh3Version.cmake": version_source(version),
             "CHANGELOG.md": changelog(releases, unreleased),
             ".github/allowed_signers": key.allowed_signer,
         },

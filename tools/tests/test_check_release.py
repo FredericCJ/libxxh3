@@ -17,7 +17,7 @@ import pathlib
 
 import pytest
 
-from tests.support import Key, Repo, create_project, header_text, lines
+from tests.support import Key, Repo, create_project, lines, version_source
 
 USAGE = "Usage: tools/check_release.py TAG\n"
 
@@ -92,15 +92,28 @@ def test_prerelease_on_a_release_branch(
     )
 
 
-@pytest.mark.parametrize("tag", ["1.0.0", "v1.0", "v01.0.0", "V1.0.0", "v"])
-def test_tag_must_be_v_semver(
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "1.0.0",
+        "v1.0",
+        "v01.0.0",
+        "V1.0.0",
+        "v",
+        "v1.0.0-beta.1",
+        "v1.0.0-rc.0",
+        "v1.0.0-rc.01",
+        "v1.0.0+build.1",
+    ],
+)
+def test_tag_must_be_v_and_a_version(
     project: Repo, tag: str, tmp_path: pathlib.Path
 ) -> None:
     output = tmp_path / "github_output"
     assert run(project, tag, output=output) == (
         1,
         "",
-        [f"check_release: {tag} is not v<SemVer 2.0.0 version>"],
+        [f"check_release: {tag} is not vX.Y.Z or vX.Y.Z-rc.N"],
     )
     assert not output.exists()
 
@@ -112,30 +125,74 @@ def test_usage(project: Repo, arguments: list[str]) -> None:
     assert result.stderr == USAGE
 
 
-def test_header_must_match(project: Repo, maintainer: Key) -> None:
-    project.write("inc/libxxh3/xxh3.h", header_text(1, 0, 1))
+SOURCE = "cmake/Xxh3Version.cmake"
+
+
+def test_version_source_must_match(project: Repo, maintainer: Key) -> None:
+    project.write(SOURCE, version_source("1.0.1"))
     release(project, maintainer)
     assert run(project, "v1.0.0") == (
         1,
         "",
-        ["check_release: xxh3.h declares version 1.0.1, the tag 1.0.0"],
+        [f"check_release: {SOURCE} declares version 1.0.1, the tag 1.0.0"],
     )
 
 
-def test_header_without_version_macros(project: Repo, maintainer: Key) -> None:
-    project.write("inc/libxxh3/xxh3.h", "/* no version */\n")
+def test_prerelease_must_match_too(
+    tmp_path: pathlib.Path, maintainer: Key
+) -> None:
+    repo = create_project(
+        tmp_path / "repo",
+        maintainer,
+        [("1.1.0-rc.1", "2026-02-01"), ("1.0.0", "2026-01-01")],
+    )
+    repo.write(SOURCE, version_source("1.1.0"))
+    release(repo, maintainer, "v1.1.0-rc.1")
+    assert run(repo, "v1.1.0-rc.1") == (
+        1,
+        "",
+        [
+            (
+                f"check_release: {SOURCE} declares version 1.1.0, "
+                "the tag 1.1.0-rc.1"
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("# no version\n", "0 set(XXH3_VERSION ...) lines instead of 1"),
+        (version_source("1.0"), "invalid version '1.0'"),
+    ],
+)
+def test_version_source_must_declare_a_version(
+    project: Repo, maintainer: Key, text: str, problem: str
+) -> None:
+    project.write(SOURCE, text)
     release(project, maintainer)
     assert run(project, "v1.0.0") == (
         1,
         "",
-        ["check_release: xxh3.h declares version ?.?.?, the tag 1.0.0"],
+        [f"check_release: {SOURCE}: {problem}"],
+    )
+
+
+def test_version_source_must_exist(project: Repo, maintainer: Key) -> None:
+    project.git("rm", "--quiet", SOURCE)
+    release(project, maintainer)
+    assert run(project, "v1.0.0") == (
+        1,
+        "",
+        [f"check_release: {SOURCE} is missing"],
     )
 
 
 def test_changelog_must_be_valid_and_list_the_release(
     project: Repo, maintainer: Key
 ) -> None:
-    project.write("inc/libxxh3/xxh3.h", header_text(1, 1, 0))
+    project.write(SOURCE, version_source("1.1.0"))
     project.write(
         "CHANGELOG.md",
         project.read("CHANGELOG.md").replace("# Changelog", "# Changes"),
@@ -248,7 +305,7 @@ def test_unknown_tag(project: Repo) -> None:
 def test_every_problem_is_reported(
     project: Repo, tmp_path: pathlib.Path
 ) -> None:
-    project.write("inc/libxxh3/xxh3.h", header_text(2, 0, 0))
+    project.write(SOURCE, version_source("2.0.0"))
     project.commit("chore: unsigned")
     project.tag("v2.0.0")
     output = tmp_path / "github_output"

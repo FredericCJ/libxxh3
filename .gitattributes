@@ -10,6 +10,7 @@
 *.c              text eol=lf diff=cpp whitespace=blank-at-eol,space-before-tab,tab-in-indent,-blank-at-eof
 *.h              text eol=lf diff=cpp whitespace=blank-at-eol,space-before-tab,tab-in-indent,-blank-at-eof
 *.in             text eol=lf
+*.h.in           text eol=lf diff=cpp whitespace=blank-at-eol,space-before-tab,tab-in-indent,-blank-at-eof
 *.cmake          text eol=lf
 CMakeLists.txt   text eol=lf
 *.json           text eol=lf

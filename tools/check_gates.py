@@ -348,15 +348,17 @@ def gate_misra(options: Options, work: pathlib.Path) -> Run:
 def gate_docs(options: Options, work: pathlib.Path) -> Run:
     """Run Doxygen on the fixture, with the settings of the build.
 
-    The public headers are read too, so that the fixture can link to the
-    API, but the rest of the input and the main page are left out.
+    The public headers, the generated version header among them, are read
+    too, so that the fixture can link to the API, but the rest of the input
+    and the main page are left out.
     """
-    doxyfile = build_dir(options) / "Doxyfile"
+    build = build_dir(options)
+    doxyfile = build / "Doxyfile"
     if not doxyfile.is_file():
         sys.exit(f"check_gates: {doxyfile} not found (configure the docs)")
     settings = doxyfile.read_text(encoding="utf-8") + "\n".join(
         [
-            f"INPUT = {ROOT / 'inc'} {options.fixture}",
+            f"INPUT = {ROOT / 'inc'} {build / 'inc'} {options.fixture}",
             "EXCLUDE =",
             "USE_MDFILE_AS_MAINPAGE =",
             f"OUTPUT_DIRECTORY = {work}",

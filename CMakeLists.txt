@@ -7,26 +7,12 @@
 
 cmake_minimum_required(VERSION 3.25)
 
-# The public header holds the only copy of the version number.
-file(
-    STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/inc/libxxh3/xxh3.h"
-    xxh3_version_lines
-    REGEX "^#define XXH3_VERSION_(MAJOR|MINOR|PATCH) \\([0-9]+U\\)$"
-)
-foreach(xxh3_line IN LISTS xxh3_version_lines)
-    if(xxh3_line MATCHES "XXH3_VERSION_([A-Z]+) \\(([0-9]+)U\\)")
-        set(xxh3_version_${CMAKE_MATCH_1} "${CMAKE_MATCH_2}")
-    endif()
-endforeach()
-foreach(xxh3_part IN ITEMS MAJOR MINOR PATCH)
-    if(NOT DEFINED xxh3_version_${xxh3_part})
-        message(FATAL_ERROR "XXH3_VERSION_${xxh3_part} not found in xxh3.h")
-    endif()
-endforeach()
+# The only copy of the version: XXH3_VERSION and its components.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Xxh3Version.cmake")
 
 project(
     libxxh3
-    VERSION "${xxh3_version_MAJOR}.${xxh3_version_MINOR}.${xxh3_version_PATCH}"
+    VERSION "${XXH3_VERSION_CORE}"
     DESCRIPTION "XXH3 non-cryptographic hash functions in ISO C23"
     HOMEPAGE_URL "https://github.com/FredericCJ/libxxh3"
     LANGUAGES C
@@ -67,6 +53,34 @@ if(NOT XXH3_BUILD_STATIC AND NOT XXH3_BUILD_SHARED)
 endif()
 
 include(GNUInstallDirs)
+
+# The public headers are in the source tree, except the version header,
+# which is generated in the build tree from cmake/Xxh3Version.cmake.
+set(XXH3_GENERATED_INCLUDE_DIR "${libxxh3_BINARY_DIR}/inc")
+set(XXH3_PUBLIC_INCLUDE_DIRS
+    "${libxxh3_SOURCE_DIR}/inc"
+    "${XXH3_GENERATED_INCLUDE_DIR}"
+)
+set(XXH3_VERSION_HEADER "${XXH3_GENERATED_INCLUDE_DIR}/libxxh3/xxh3_version.h")
+# Generate the header now, because the kernel probes compile the public
+# headers, and again in any build that finds it missing or older than one
+# of its inputs. Every library target depends on xxh3_version_header, and
+# so does every target that links a library.
+include(Xxh3VersionHeader)
+add_custom_command(
+    OUTPUT "${XXH3_VERSION_HEADER}"
+    COMMAND
+        "${CMAKE_COMMAND}" "-DXXH3_VERSION_HEADER=${XXH3_VERSION_HEADER}" -P
+        "${libxxh3_SOURCE_DIR}/cmake/Xxh3VersionHeader.cmake"
+    DEPENDS
+        "${libxxh3_SOURCE_DIR}/cmake/Xxh3Version.cmake"
+        "${libxxh3_SOURCE_DIR}/cmake/Xxh3VersionHeader.cmake"
+        "${libxxh3_SOURCE_DIR}/inc/libxxh3/xxh3_version.h.in"
+    COMMENT "Generating libxxh3/xxh3_version.h"
+    VERBATIM
+)
+add_custom_target(xxh3_version_header DEPENDS "${XXH3_VERSION_HEADER}")
+
 include(Xxh3Warnings)
 include(Xxh3Sanitizers)
 include(Xxh3Coverage)

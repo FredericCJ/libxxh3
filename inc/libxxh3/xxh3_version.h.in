@@ -1,0 +1,43 @@
+/*
+ * SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) 2026 FredericCJF
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at mozilla.org/MPL/2.0/.
+ */
+
+/**
+ * @file
+ * @brief Version of the libxxh3 headers (public interface).
+ *
+ * @details CMake generates this header in the build tree from its template,
+ * inc/libxxh3/xxh3_version.h.in, and the version source,
+ * cmake/Xxh3Version.cmake. Do not edit the generated copy. The header is
+ * installed with the others, and libxxh3/xxh3.h includes it.
+ */
+
+#ifndef LIBXXH3_XXH3_VERSION_H
+#define LIBXXH3_XXH3_VERSION_H
+
+/**
+ * @name Library version
+ * @brief Semantic Versioning 2.0.0 components of this header.
+ * @{
+ */
+/** Incremented for incompatible API or ABI changes. */
+#define XXH3_VERSION_MAJOR (@XXH3_VERSION_MAJOR@U)
+/** Incremented for backward-compatible additions. */
+#define XXH3_VERSION_MINOR (@XXH3_VERSION_MINOR@U)
+/** Incremented for backward-compatible fixes. */
+#define XXH3_VERSION_PATCH (@XXH3_VERSION_PATCH@U)
+/** Version as one number: MAJOR * 10000 + MINOR * 100 + PATCH. */
+#define XXH3_VERSION_NUMBER                                                    \
+    (((XXH3_VERSION_MAJOR * 10000U) + (XXH3_VERSION_MINOR * 100U))             \
+     + XXH3_VERSION_PATCH)
+/** @} */
+
+#endif /* LIBXXH3_XXH3_VERSION_H */
+
+/*** end of file ***/
+

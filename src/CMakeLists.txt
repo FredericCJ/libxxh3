@@ -17,7 +17,7 @@
 include(CheckLinkerFlag)
 
 set(xxh3_private_includes
-    "${libxxh3_SOURCE_DIR}/inc"
+    ${XXH3_PUBLIC_INCLUDE_DIRS}
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
@@ -29,6 +29,7 @@ endforeach()
 # Settings shared by every object file of the library.
 function(xxh3_library_object target)
     target_include_directories(${target} PRIVATE ${xxh3_private_includes})
+    add_dependencies(${target} xxh3_version_header)
     set_target_properties(
         ${target}
         PROPERTIES POSITION_INDEPENDENT_CODE ON INTERPROCEDURAL_OPTIMIZATION OFF
@@ -55,8 +56,10 @@ function(xxh3_library target type)
         ${target}
         PUBLIC
             "$<BUILD_INTERFACE:${libxxh3_SOURCE_DIR}/inc>"
+            "$<BUILD_INTERFACE:${XXH3_GENERATED_INCLUDE_DIR}>"
             "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
     )
+    add_dependencies(${target} xxh3_version_header)
     target_compile_features(${target} PUBLIC c_std_23)
     set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 endfunction()

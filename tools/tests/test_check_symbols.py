@@ -22,8 +22,11 @@ from tests.support import (
     create_repo,
     header_text,
     lines,
+    version_source,
     write_program,
 )
+
+SOURCE = "cmake/Xxh3Version.cmake"
 
 FAKE_NM = """\
 import pathlib
@@ -86,6 +89,7 @@ def repo(tmp_path: pathlib.Path) -> Repo:
         {
             "inc/libxxh3/xxh3.h": header_text(),
             "src/libxxh3.map": VERSION_SCRIPT,
+            SOURCE: version_source(),
         },
     )
 
@@ -183,6 +187,7 @@ def test_header_and_version_script_must_agree(
         tmp_path / "repo",
         {
             "inc/libxxh3/xxh3.h": header,
+            SOURCE: version_source(),
             "inc/libxxh3/xxh3_more.h": "int xxh3_more (int x);\n",
             "src/libxxh3.map": script,
         },
@@ -256,28 +261,41 @@ def test_unversioned_export_and_missing_soname(
     )
 
 
-def test_major_version_comes_from_the_header(
+def test_major_version_comes_from_the_version_source(
     tmp_path: pathlib.Path, fakes: tuple[pathlib.Path, pathlib.Path]
 ) -> None:
     repo = create_repo(
         tmp_path / "repo",
         {
-            "inc/libxxh3/xxh3.h": header_text(major=2),
+            "inc/libxxh3/xxh3.h": header_text(),
             "src/libxxh3.map": VERSION_SCRIPT,
+            SOURCE: version_source("2.0.0-rc.1"),
         },
     )
     so = shared(tmp_path, dynamic=SONAME.format("libxxh3.so.2"))
     assert run(repo, fakes, so)[0] == 0
 
 
-def test_missing_major_version_fails_for_a_shared_library(
-    tmp_path: pathlib.Path, fakes: tuple[pathlib.Path, pathlib.Path]
+@pytest.mark.parametrize(
+    ("source", "problem"),
+    [
+        (None, f"{SOURCE} is missing"),
+        (version_source("1.0"), f"{SOURCE}: invalid version '1.0'"),
+    ],
+)
+def test_shared_library_needs_a_valid_version_source(
+    tmp_path: pathlib.Path,
+    fakes: tuple[pathlib.Path, pathlib.Path],
+    source: str | None,
+    problem: str,
 ) -> None:
-    header = header_text().replace("XXH3_VERSION_MAJOR", "XXH3_MAJOR")
-    repo = create_repo(
-        tmp_path / "repo",
-        {"inc/libxxh3/xxh3.h": header, "src/libxxh3.map": VERSION_SCRIPT},
-    )
+    files = {
+        "inc/libxxh3/xxh3.h": header_text(),
+        "src/libxxh3.map": VERSION_SCRIPT,
+    }
+    if source is not None:
+        files[SOURCE] = source
+    repo = create_repo(tmp_path / "repo", files)
     assert run(repo, fakes, static(tmp_path))[0] == 0
     nm, readelf = fakes
     result = repo.tool(
@@ -288,8 +306,11 @@ def test_missing_major_version_fails_for_a_shared_library(
         str(readelf),
         str(shared(tmp_path)),
     )
-    assert result.returncode == 1
-    assert "Traceback" in result.stderr
+    assert (result.returncode, result.stdout) == (1, "")
+    assert lines(result.stderr) == [
+        f"check_symbols: libxxh3.so.1.0.0: no SONAME to expect: {problem}",
+        "check_symbols: 2 API functions, 1 libraries, 1 problems",
+    ]
 
 
 def test_static_library_problems(

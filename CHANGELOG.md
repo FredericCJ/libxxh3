@@ -11,6 +11,12 @@ the symbols exported by the shared library together with the layout of
 
 ## [Unreleased]
 
+### Changed
+
+- The version macros moved to `libxxh3/xxh3_version.h`, a header that the
+  build generates from the version source and installs with the others.
+  `libxxh3/xxh3.h` includes it, so existing code compiles unchanged.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added

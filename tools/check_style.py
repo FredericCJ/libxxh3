@@ -10,7 +10,9 @@
 Usage: tools/check_style.py [--list-rules] [FILE ...]
 
 Without FILE arguments, every C source and header known to git (tracked
-or new, not ignored) is checked. Each finding names the BARR-C:2018 rule
+or new, not ignored) is checked, and so is every header template, such
+as inc/libxxh3/xxh3_version.h.in, which CMake turns into the header of
+the same name without .in. Each finding names the BARR-C:2018 rule
 it breaks; the exit status is 1 when there is any finding.
 
 clang-format enforces the layout rules (braces, indentation, spacing,
@@ -33,6 +35,8 @@ from collections.abc import Set as AbstractSet
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE_DIRS = ("inc", "src", "test", "bench", "example", "doc")
+# The suffix of a header template, which CMake configures into a header.
+TEMPLATE_SUFFIX = ".in"
 # Seeded-fault fixtures of the gate tests: deliberately noncompliant, they
 # are checked only when named on the command line (test/gates/).
 FIXTURE_DIRS = (("test", "gates"),)
@@ -652,8 +656,8 @@ class Checker:
                 if (
                     path.parts[0] == "inc"
                     and delimiter == '"'
-                    and not (ROOT / path.parent / target).is_file()
-                    and not (ROOT / "inc" / target).is_file()
+                    and not is_public_header(path.parent / target)
+                    and not is_public_header(pathlib.Path("inc") / target)
                 ):
                     self.report(path, line, "4.2.d", target)
             if re.match(r"#\s*define\s+[A-Za-z_][A-Za-z0-9_]*\(", directive):
@@ -874,10 +878,11 @@ class Checker:
         """Check module names: characters, uniqueness, standard headers."""
         stems: dict[str, list[pathlib.Path]] = {}
         for path in paths:
-            stems.setdefault(path.stem, []).append(path)
-            if re.fullmatch(r"[a-z0-9_]+\.[ch]", path.name) is None:
+            module = module_path(path)
+            stems.setdefault(module.stem, []).append(path)
+            if re.fullmatch(r"[a-z0-9_]+\.[ch]", module.name) is None:
                 self.report(path, 1, "4.1.a")
-            if path.suffix == ".h" and path.stem in STANDARD_HEADERS:
+            if module.suffix == ".h" and module.stem in STANDARD_HEADERS:
                 self.report(path, 1, "4.1.c")
         prefixes: dict[str, list[str]] = {}
         for stem in stems:
@@ -891,7 +896,11 @@ class Checker:
 
     def check_sources(self, paths: list[pathlib.Path]) -> None:
         """Check the main() convention and each source's own header."""
-        headers = {path.stem: path for path in paths if path.suffix == ".h"}
+        headers = {
+            module_path(path).stem: module_path(path)
+            for path in paths
+            if module_path(path).suffix == ".h"
+        }
         for path in paths:
             if path.suffix != ".c":
                 continue
@@ -926,7 +935,7 @@ class Checker:
         self.check_text(path, text)
         self.check_comments(path, comments)
         self.check_includes(path, directives)
-        if path.suffix == ".h":
+        if module_path(path).suffix == ".h":
             self.check_guard(path, directives, text)
         self.check_tokens(path, tokens)
         self.check_casts(path, tokens, text)
@@ -949,6 +958,7 @@ def tracked_paths() -> list[pathlib.Path]:
             "--",
             "*.c",
             "*.h",
+            f"*.h{TEMPLATE_SUFFIX}",
         ],
         cwd=ROOT,
         check=True,
@@ -961,6 +971,24 @@ def tracked_paths() -> list[pathlib.Path]:
         for path in paths
         if path.parts[0] in SOURCE_DIRS and (ROOT / path).is_file()
     ]
+
+
+def module_path(path: pathlib.Path) -> pathlib.Path:
+    """Return the path of the file that path is, or that it generates.
+
+    A header template, such as xxh3_version.h.in, stands for the header
+    that CMake generates from it, xxh3_version.h.
+    """
+    if path.suffix == TEMPLATE_SUFFIX:
+        return path.with_suffix("")
+    return path
+
+
+def is_public_header(path: pathlib.Path) -> bool:
+    """Tell whether a header, or the template it comes from, exists."""
+    return (ROOT / path).is_file() or (
+        ROOT / f"{path}{TEMPLATE_SUFFIX}"
+    ).is_file()
 
 
 def is_fixture(path: pathlib.Path) -> bool:

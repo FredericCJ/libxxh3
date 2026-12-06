@@ -41,6 +41,10 @@ install(
     FILES_MATCHING
     PATTERN "*.h"
 )
+install(
+    FILES "${XXH3_VERSION_HEADER}"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/libxxh3"
+)
 
 set(xxh3_cmake_dir "${CMAKE_INSTALL_LIBDIR}/cmake/libxxh3")
 install(

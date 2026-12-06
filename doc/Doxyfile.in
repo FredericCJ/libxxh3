@@ -16,8 +16,10 @@ PROJECT_NAME           = libxxh3
 PROJECT_NUMBER         = @PROJECT_VERSION@
 PROJECT_BRIEF          = "XXH3 64-bit and 128-bit hashes in ISO C23, with SIMD kernels"
 OUTPUT_DIRECTORY       = @XXH3_DOCS_OUTPUT_DIR@
-STRIP_FROM_PATH        = @libxxh3_SOURCE_DIR@
+STRIP_FROM_PATH        = @libxxh3_BINARY_DIR@ \
+                         @libxxh3_SOURCE_DIR@
 STRIP_FROM_INC_PATH    = @libxxh3_SOURCE_DIR@/inc \
+                         @XXH3_GENERATED_INCLUDE_DIR@ \
                          @libxxh3_SOURCE_DIR@/src
 OPTIMIZE_OUTPUT_FOR_C  = YES
 MARKDOWN_SUPPORT       = YES
@@ -53,6 +55,7 @@ WARN_FORMAT            = "$file:$line: $text"
 #---------------------------------------------------------------------------
 INPUT                  = @libxxh3_SOURCE_DIR@/doc \
                          @libxxh3_SOURCE_DIR@/inc \
+                         @XXH3_VERSION_HEADER@ \
                          @libxxh3_SOURCE_DIR@/src \
                          @libxxh3_SOURCE_DIR@/test \
                          @libxxh3_SOURCE_DIR@/bench \
@@ -95,6 +98,7 @@ GENERATE_LATEX         = NO
 ENABLE_PREPROCESSING   = YES
 SEARCH_INCLUDES        = YES
 INCLUDE_PATH           = @libxxh3_SOURCE_DIR@/inc \
+                         @XXH3_GENERATED_INCLUDE_DIR@ \
                          @libxxh3_SOURCE_DIR@/src
 PREDEFINED             = XXH3_HAVE_SSE2 \
                          XXH3_HAVE_AVX2 \

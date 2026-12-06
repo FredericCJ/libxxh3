@@ -120,7 +120,7 @@ set(XXH3_BACKENDS "")
 function(xxh3_probe_kernel name directory target_matches)
     string(TOLOWER "${name}" lower)
     set(source "${libxxh3_SOURCE_DIR}/src/${directory}/${lower}_xxh3.c")
-    set(includes "${libxxh3_SOURCE_DIR}/inc;${libxxh3_SOURCE_DIR}/src")
+    set(includes ${XXH3_PUBLIC_INCLUDE_DIRS} "${libxxh3_SOURCE_DIR}/src")
 
     if(NOT XXH3_ENABLE_SIMD OR NOT XXH3_ENABLE_${name})
         message(STATUS "libxxh3: ${name} kernel disabled")
