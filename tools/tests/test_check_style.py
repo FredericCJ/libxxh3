@@ -791,16 +791,22 @@ def test_selected_files_are_relative_to_the_working_directory(
     result = repo.tool("check_style.py", "lonely.c", cwd=repo.path / "src")
     assert result.returncode == 1
     assert result.stderr == summary(1, 1)
+    # From src/, "src/lonely.c" names src/src/lonely.c, which does not exist.
     result = repo.tool("check_style.py", "src/lonely.c", cwd=repo.path / "src")
-    assert result.returncode == 0
-    assert result.stderr == summary(0, 0)
+    assert (result.returncode, result.stdout) == (2, "")
+    assert result.stderr.startswith("check_style: not a C file known to git")
 
 
-def test_unknown_file_argument_is_ignored(tmp_path: pathlib.Path) -> None:
-    repo = make(tmp_path, {})
-    result = repo.tool("check_style.py", "src/missing.c", "/etc/hostname")
-    assert (result.returncode, result.stdout) == (0, "")
-    assert result.stderr == summary(0, 0)
+def test_unknown_file_argument_is_an_error(tmp_path: pathlib.Path) -> None:
+    repo = make(tmp_path, {"src/known.c": source()})
+    result = repo.tool(
+        "check_style.py", "src/known.c", "src/missing.c", "/etc/hostname"
+    )
+    assert (result.returncode, result.stdout) == (2, "")
+    assert result.stderr == (
+        "check_style: not a C file known to git under inc, src, test, bench, "
+        "example, doc: src/missing.c, /etc/hostname\n"
+    )
 
 
 def test_findings_are_sorted_and_unique(tmp_path: pathlib.Path) -> None:

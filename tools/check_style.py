@@ -33,6 +33,7 @@ from collections.abc import Set as AbstractSet
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE_DIRS = ("inc", "src", "test", "bench", "example", "doc")
+USAGE_ERROR = 2
 LINE_LIMIT = 80
 FUNCTION_LIMIT = 100
 IF_DEPTH_LIMIT = 2
@@ -959,6 +960,31 @@ def default_paths() -> list[pathlib.Path]:
     ]
 
 
+def select(
+    tracked: list[pathlib.Path], files: list[pathlib.Path]
+) -> list[pathlib.Path] | None:
+    """Return the tracked files named on the command line.
+
+    Return None when a name is not a C file known to git under the source
+    directories: checking nothing would pass silently.
+    """
+    by_path = {(ROOT / path).resolve(): path for path in tracked}
+    selected = [by_path.get(path.resolve()) for path in files]
+    unknown = [
+        str(name)
+        for name, path in zip(files, selected, strict=True)
+        if path is None
+    ]
+    if unknown:
+        print(
+            "check_style: not a C file known to git under "
+            f"{', '.join(SOURCE_DIRS)}: {', '.join(unknown)}",
+            file=sys.stderr,
+        )
+        return None
+    return [path for path in selected if path is not None]
+
+
 def list_rules() -> None:
     """Print the checked rules and the exemptions."""
     for rule, text in RULES.items():
@@ -988,10 +1014,10 @@ def main() -> int:
 
     paths = default_paths()
     if options.files:
-        wanted = {path.resolve() for path in options.files}
-        selected = [
-            path for path in paths if (ROOT / path).resolve() in wanted
-        ]
+        chosen = select(paths, options.files)
+        if chosen is None:
+            return USAGE_ERROR
+        selected = sorted(set(chosen))
     else:
         selected = paths
     checker = Checker()
