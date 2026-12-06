@@ -24,6 +24,12 @@ the symbols exported by the shared library together with the layout of
   build generates from the version source and installs with the others.
   `libxxh3/xxh3.h` includes it, so existing code compiles unchanged.
 
+### Fixed
+
+- The binary packages and the documentation of a release candidate carry
+  its full version, such as `1.1.0-rc.1`, in their names and contents:
+  they used to say `1.1.0`.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added

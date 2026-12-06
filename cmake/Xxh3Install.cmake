@@ -90,18 +90,21 @@ install(
     DESTINATION "${CMAKE_INSTALL_DOCDIR}"
 )
 
-# Binary package: libxxh3-<version>-<system>-<processor>.tar.gz
+# Binary package: libxxh3-<version>-<system>-<processor>.tar.gz, whose root
+# directory has the same name. <version> is the full version, such as
+# 1.1.0-rc.1, as in the release tag; the CMake package version file and
+# pkg-config keep the numeric MAJOR.MINOR.PATCH, which they can compare.
 string(TOLOWER "${CMAKE_SYSTEM_NAME}" xxh3_system)
 string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" xxh3_processor)
 set(CPACK_GENERATOR TGZ)
 set(CPACK_PACKAGE_NAME libxxh3)
 set(CPACK_PACKAGE_VENDOR FredericCJF)
-set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_VERSION "${XXH3_VERSION}")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
 set(CPACK_PACKAGE_HOMEPAGE_URL "${PROJECT_HOMEPAGE_URL}")
 set(CPACK_RESOURCE_FILE_LICENSE "${libxxh3_SOURCE_DIR}/LICENSE")
 set(CPACK_PACKAGE_FILE_NAME
-    "libxxh3-${PROJECT_VERSION}-${xxh3_system}-${xxh3_processor}"
+    "libxxh3-${XXH3_VERSION}-${xxh3_system}-${xxh3_processor}"
 )
 set(CPACK_ARCHIVE_THREADS 0)
 set(CPACK_SOURCE_GENERATOR "")

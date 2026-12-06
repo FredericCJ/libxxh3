@@ -13,7 +13,7 @@
 # Project
 #---------------------------------------------------------------------------
 PROJECT_NAME           = libxxh3
-PROJECT_NUMBER         = @PROJECT_VERSION@
+PROJECT_NUMBER         = @XXH3_VERSION@
 PROJECT_BRIEF          = "XXH3 64-bit and 128-bit hashes in ISO C23, with SIMD kernels"
 OUTPUT_DIRECTORY       = @XXH3_DOCS_OUTPUT_DIR@
 STRIP_FROM_PATH        = @libxxh3_BINARY_DIR@ \
