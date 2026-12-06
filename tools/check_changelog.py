@@ -27,11 +27,21 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPOSITORY = "https://github.com/FredericCJ/libxxh3"
-CHANGE_TYPES = ("Added", "Changed", "Deprecated", "Removed", "Fixed",
-                "Security")
-SEMVER = (r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-          r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
-RELEASE = re.compile(rf"## \[({SEMVER})\] - ([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})")
+CHANGE_TYPES = (
+    "Added",
+    "Changed",
+    "Deprecated",
+    "Removed",
+    "Fixed",
+    "Security",
+)
+SEMVER = (
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
+RELEASE = re.compile(
+    rf"## \[({SEMVER})\] - ([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"
+)
 LINK = re.compile(r"\[([^\]]+)\]: (\S+)")
 
 
@@ -41,8 +51,10 @@ def version_key(version):
     numbers = tuple(int(part) for part in core.split("."))
     if not pre:
         return numbers, (1,)
-    fields = tuple((0, int(item), "") if item.isdigit() else (1, 0, item)
-                   for item in pre.split("."))
+    fields = tuple(
+        (0, int(item), "") if item.isdigit() else (1, 0, item)
+        for item in pre.split(".")
+    )
     return numbers, (0, fields)
 
 
@@ -76,18 +88,24 @@ def check(text, release):
     for section in sections[1:]:
         match = RELEASE.fullmatch(section["heading"])
         if match is None:
-            problems.append(f"{section['line']}: release heading is not "
-                            "'## [X.Y.Z] - YYYY-MM-DD'")
+            problems.append(
+                f"{section['line']}: release heading is not "
+                "'## [X.Y.Z] - YYYY-MM-DD'"
+            )
             continue
         version, date = match.groups()
         try:
             datetime.date.fromisoformat(date)
         except ValueError:
             problems.append(f"{section['line']}: invalid date {date}")
-        if versions and (version_key(version) >= version_key(versions[-1][0])
-                         or date > versions[-1][1]):
-            problems.append(f"{section['line']}: {version} is not older "
-                            f"than {versions[-1][0]}")
+        if versions and (
+            version_key(version) >= version_key(versions[-1][0])
+            or date > versions[-1][1]
+        ):
+            problems.append(
+                f"{section['line']}: {version} is not older "
+                f"than {versions[-1][0]}"
+            )
         versions.append((version, date))
 
     for section in sections:
@@ -102,10 +120,13 @@ def check(text, release):
             if name not in CHANGE_TYPES:
                 problems.append(f"{where}: unknown change type {name!r}")
                 continue
-            if seen and CHANGE_TYPES.index(name) <= \
-                    CHANGE_TYPES.index(seen[-1]):
-                problems.append(f"{where}: {name} is repeated or out of "
-                                "the Keep a Changelog order")
+            if seen and CHANGE_TYPES.index(name) <= CHANGE_TYPES.index(
+                seen[-1]
+            ):
+                problems.append(
+                    f"{where}: {name} is repeated or out of "
+                    "the Keep a Changelog order"
+                )
             seen.append(name)
         if section is not sections[0] and headings == 0:
             problems.append(f"{section['line']}: release without changes")
@@ -114,20 +135,25 @@ def check(text, release):
     # or the tag itself for the first one.
     expected = {}
     names = [version for version, _ in versions]
-    expected["unreleased"] = (f"{REPOSITORY}/compare/v{names[0]}...HEAD"
-                              if names else f"{REPOSITORY}/commits/main")
+    expected["unreleased"] = (
+        f"{REPOSITORY}/compare/v{names[0]}...HEAD"
+        if names
+        else f"{REPOSITORY}/commits/main"
+    )
     for index, version in enumerate(names):
         if index + 1 < len(names):
-            expected[version] = (f"{REPOSITORY}/compare/v{names[index + 1]}"
-                                 f"...v{version}")
+            expected[version] = (
+                f"{REPOSITORY}/compare/v{names[index + 1]}...v{version}"
+            )
         else:
             expected[version] = f"{REPOSITORY}/releases/tag/v{version}"
     for label, url in expected.items():
         if label not in links:
             problems.append(f"missing link definition [{label}]: {url}")
         elif links[label][1] != url:
-            problems.append(f"{links[label][0]}: link [{label}] should be "
-                            f"{url}")
+            problems.append(
+                f"{links[label][0]}: link [{label}] should be {url}"
+            )
     for label, (number, _) in links.items():
         if label not in expected:
             problems.append(f"{number}: link [{label}] has no section")
@@ -143,29 +169,39 @@ def notes(text, version):
     for section in sections[1:]:
         match = RELEASE.fullmatch(section["heading"])
         if match and match.group(1) == version:
-            body = [line for line in section["body"]
-                    if LINK.fullmatch(line) is None]
+            body = [
+                line
+                for line in section["body"]
+                if LINK.fullmatch(line) is None
+            ]
             return "\n".join(body).strip() + "\n"
     return None
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--file", type=pathlib.Path,
-                        default=ROOT / "CHANGELOG.md")
+    parser.add_argument(
+        "--file", type=pathlib.Path, default=ROOT / "CHANGELOG.md"
+    )
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--release", metavar="VERSION",
-                       help="require VERSION to be the latest release")
-    group.add_argument("--notes", metavar="VERSION",
-                       help="print the changes of VERSION")
+    group.add_argument(
+        "--release",
+        metavar="VERSION",
+        help="require VERSION to be the latest release",
+    )
+    group.add_argument(
+        "--notes", metavar="VERSION", help="print the changes of VERSION"
+    )
     options = parser.parse_args()
     text = options.file.read_text(encoding="utf-8")
 
     if options.notes is not None:
         body = notes(text, options.notes)
         if body is None:
-            print(f"check_changelog: no section for {options.notes}",
-                  file=sys.stderr)
+            print(
+                f"check_changelog: no section for {options.notes}",
+                file=sys.stderr,
+            )
             return 1
         sys.stdout.write(body)
         return 0

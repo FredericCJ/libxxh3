@@ -63,8 +63,10 @@ def select_entries(database):
     chosen = {}
     for entry in database:
         path = str(pathlib.Path(entry["directory"], entry["file"]).resolve())
-        forced = any("XXH3_TEST_FORCE_BACKEND" in argument
-                     for argument in arguments_of(entry))
+        forced = any(
+            "XXH3_TEST_FORCE_BACKEND" in argument
+            for argument in arguments_of(entry)
+        )
         if path not in chosen or (chosen[path][1] and not forced):
             chosen[path] = (dict(entry, file=path), forced)
     return [entry for entry, _ in chosen.values()]
@@ -72,8 +74,11 @@ def select_entries(database):
 
 def machine_options(arguments):
     """Return the options that select the target and its instructions."""
-    return tuple(argument for argument in arguments[1:]
-                 if argument.startswith(("--target=", "-m")))
+    return tuple(
+        argument
+        for argument in arguments[1:]
+        if argument.startswith(("--target=", "-m"))
+    )
 
 
 def compiler_macros(arguments, cache):
@@ -81,13 +86,17 @@ def compiler_macros(arguments, cache):
     key = (arguments[0], *machine_options(arguments))
     if key not in cache:
         command = [*key, "-std=c23", "-dM", "-E", "-x", "c", os.devnull]
-        result = subprocess.run(command, check=True, capture_output=True,
-                                text=True)
+        result = subprocess.run(
+            command, check=True, capture_output=True, text=True
+        )
         macros = {}
         for line in result.stdout.splitlines():
             parts = line.split(" ", 2)
-            if len(parts) >= 2 and parts[0] == "#define" \
-                    and "(" not in parts[1]:
+            if (
+                len(parts) >= 2
+                and parts[0] == "#define"
+                and "(" not in parts[1]
+            ):
                 macros[parts[1]] = parts[2] if len(parts) == 3 else ""
         cache[key] = macros
     return cache[key]
@@ -96,8 +105,11 @@ def compiler_macros(arguments, cache):
 def add_target_macros(entries, output):
     """Write the baseline macros; add each entry's extra ones as -D."""
     cache = {}
-    core = [entry for entry in entries
-            if pathlib.Path(entry["file"]).parent.name == "src"]
+    core = [
+        entry
+        for entry in entries
+        if pathlib.Path(entry["file"]).parent.name == "src"
+    ]
     baseline = compiler_macros(arguments_of((core or entries)[0]), cache)
     lines = [f"#define {name} {value}\n" for name, value in baseline.items()]
     lines.append("#define CHAR_BIT __CHAR_BIT__\n")
@@ -109,10 +121,14 @@ def add_target_macros(entries, output):
     for entry in entries:
         arguments = arguments_of(entry)
         macros = compiler_macros(arguments, cache)
-        extra = [f"-D{name}={value}" for name, value in macros.items()
-                 if baseline.get(name) != value]
-        entry = {key: value for key, value in entry.items()
-                 if key != "command"}
+        extra = [
+            f"-D{name}={value}"
+            for name, value in macros.items()
+            if baseline.get(name) != value
+        ]
+        entry = {
+            key: value for key, value in entry.items() if key != "command"
+        }
         entry["arguments"] = [*arguments, *extra]
         adjusted.append(entry)
     return adjusted
@@ -147,8 +163,10 @@ def run_cppcheck(entries, work, name, extra, jobs, sarif):
     result = subprocess.run(command, capture_output=True, text=True)
     report = sarif.read_text(encoding="utf-8") if sarif else result.stderr
     if sarif is not None:
-        findings = sum(len(run.get("results", []))
-                       for run in json.loads(report).get("runs", []))
+        findings = sum(
+            len(run.get("results", []))
+            for run in json.loads(report).get("runs", [])
+        )
     else:
         findings = len([line for line in report.splitlines() if line])
         sys.stderr.write(report)
@@ -162,21 +180,28 @@ def run_cppcheck(entries, work, name, extra, jobs, sarif):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("build_dir", type=pathlib.Path)
-    parser.add_argument("--sarif", type=pathlib.Path,
-                        help="write SARIF reports FILE-library.sarif and "
-                             "FILE-programs.sarif instead of text")
+    parser.add_argument(
+        "--sarif",
+        type=pathlib.Path,
+        help="write SARIF reports FILE-library.sarif and "
+        "FILE-programs.sarif instead of text",
+    )
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     options = parser.parse_args()
 
     database_path = options.build_dir / "compile_commands.json"
     if not database_path.is_file():
-        parser.error(f"{database_path} not found: configure with "
-                     "CMAKE_EXPORT_COMPILE_COMMANDS=ON")
+        parser.error(
+            f"{database_path} not found: configure with "
+            "CMAKE_EXPORT_COMPILE_COMMANDS=ON"
+        )
     entries = select_entries(json.loads(database_path.read_text("utf-8")))
-    library = [entry for entry in entries
-               if area_of(entry["file"]) in LIBRARY_DIRS]
-    programs = [entry for entry in entries
-                if area_of(entry["file"]) in PROGRAM_DIRS]
+    library = [
+        entry for entry in entries if area_of(entry["file"]) in LIBRARY_DIRS
+    ]
+    programs = [
+        entry for entry in entries if area_of(entry["file"]) in PROGRAM_DIRS
+    ]
     if not library:
         parser.error("no library source in the compilation database")
 
@@ -185,16 +210,19 @@ def main():
         library = add_target_macros(library, work / "predefined.h")
         findings = 0
         for name, selected, extra in (
-                ("library", library, ["--addon=misra"]),
-                ("programs", programs, [])):
+            ("library", library, ["--addon=misra"]),
+            ("programs", programs, []),
+        ):
             if not selected:
                 continue
             sarif = None
             if options.sarif is not None:
                 sarif = options.sarif.with_name(
-                    f"{options.sarif.stem}-{name}.sarif").resolve()
-            findings += run_cppcheck(selected, work, name, extra,
-                                     options.jobs, sarif)
+                    f"{options.sarif.stem}-{name}.sarif"
+                ).resolve()
+            findings += run_cppcheck(
+                selected, work, name, extra, options.jobs, sarif
+            )
     return 1 if findings else 0
 
 

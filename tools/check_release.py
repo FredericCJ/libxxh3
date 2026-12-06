@@ -41,7 +41,11 @@ def git(*arguments):
     """Run git in the repository; return its exit status and output."""
     result = subprocess.run(
         ["git", "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}", *arguments],
-        cwd=ROOT, check=False, capture_output=True, text=True)
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     return result.returncode, result.stdout + result.stderr
 
 
@@ -59,17 +63,21 @@ def check(tag):
     """Return the version, whether it is a pre-release, and the problems."""
     problems = []
     version = tag[1:] if tag.startswith("v") else tag
-    if not tag.startswith("v") or \
-            re.fullmatch(check_changelog.SEMVER, version) is None:
+    if (
+        not tag.startswith("v")
+        or re.fullmatch(check_changelog.SEMVER, version) is None
+    ):
         return version, False, [f"{tag} is not v<SemVer 2.0.0 version>"]
     core = version.split("-")[0].split("+")[0]
     prerelease = "-" in version.split("+")[0]
 
     if header_version() != core:
-        problems.append(f"xxh3.h declares version {header_version()}, "
-                        f"the tag {core}")
+        problems.append(
+            f"xxh3.h declares version {header_version()}, the tag {core}"
+        )
     for problem in check_changelog.check(
-            CHANGELOG.read_text(encoding="utf-8"), version):
+        CHANGELOG.read_text(encoding="utf-8"), version
+    ):
         problems.append(f"CHANGELOG.md: {problem}")
 
     status, output = git("cat-file", "-t", tag)
@@ -78,21 +86,26 @@ def check(tag):
     else:
         status, output = git("verify-tag", tag)
         if status != 0:
-            problems.append(f"the signature of {tag} does not verify:\n"
-                            f"{output.strip()}")
+            problems.append(
+                f"the signature of {tag} does not verify:\n{output.strip()}"
+            )
     status, output = git("verify-commit", f"{tag}^{{commit}}")
     if status != 0:
-        problems.append(f"the signature of the commit of {tag} does not "
-                        f"verify:\n{output.strip()}")
+        problems.append(
+            f"the signature of the commit of {tag} does not "
+            f"verify:\n{output.strip()}"
+        )
 
     major, minor = core.split(".")[:2]
     allowed = ("origin/main", f"origin/release/{major}.{minor}")
-    status, output = git("branch", "--remotes", "--contains",
-                         f"{tag}^{{commit}}")
+    status, output = git(
+        "branch", "--remotes", "--contains", f"{tag}^{{commit}}"
+    )
     branches = {line.strip() for line in output.splitlines()}
     if status != 0 or not branches & set(allowed):
-        problems.append(f"the commit of {tag} is on neither "
-                        f"{' nor '.join(allowed)}")
+        problems.append(
+            f"the commit of {tag} is on neither {' nor '.join(allowed)}"
+        )
     return version, prerelease, problems
 
 
@@ -110,8 +123,10 @@ def main():
         with open(output, "a", encoding="utf-8") as stream:
             stream.write(f"version={version}\n")
             stream.write(f"prerelease={'true' if prerelease else 'false'}\n")
-    print(f"check_release: {tag} may be released"
-          f"{' as a pre-release' if prerelease else ''}")
+    print(
+        f"check_release: {tag} may be released"
+        f"{' as a pre-release' if prerelease else ''}"
+    )
     return 0
 
 

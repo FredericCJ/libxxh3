@@ -28,16 +28,49 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ALLOWED_SIGNERS = ROOT / ".github" / "allowed_signers"
-TYPES = ("build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor",
-         "revert", "style", "test")
-SCOPES = ("api", "arm", "backend", "bench", "ci", "cmake", "core", "cpu",
-          "deps", "dispatch", "docs", "example", "release", "riscv",
-          "scalar", "stream", "test", "tools", "x86")
+TYPES = (
+    "build",
+    "chore",
+    "ci",
+    "docs",
+    "feat",
+    "fix",
+    "perf",
+    "refactor",
+    "revert",
+    "style",
+    "test",
+)
+SCOPES = (
+    "api",
+    "arm",
+    "backend",
+    "bench",
+    "ci",
+    "cmake",
+    "core",
+    "cpu",
+    "deps",
+    "dispatch",
+    "docs",
+    "example",
+    "release",
+    "riscv",
+    "scalar",
+    "stream",
+    "test",
+    "tools",
+    "x86",
+)
 HEADER_LIMIT = 72
-HEADER = re.compile(r"(?P<type>[a-z]+)(?:\((?P<scope>[^()]*)\))?"
-                    r"(?P<breaking>!)?: (?P<subject>.*)")
-FOOTER = re.compile(r"(?:BREAKING CHANGE|BREAKING-CHANGE|[A-Za-z][A-Za-z0-9-]*)"
-                    r"(?:: | #)")
+HEADER = re.compile(
+    r"(?P<type>[a-z]+)(?:\((?P<scope>[^()]*)\))?"
+    r"(?P<breaking>!)?: (?P<subject>.*)"
+)
+FOOTER = re.compile(
+    r"(?:BREAKING CHANGE|BREAKING-CHANGE|[A-Za-z][A-Za-z0-9-]*)"
+    r"(?:: | #)"
+)
 SCISSORS = "# ------------------------ >8 ------------------------"
 
 
@@ -67,19 +100,24 @@ def check_message(message):
     if match is None:
         return [f"header is not 'type(scope)!: subject': {header!r}"]
     if match["type"] not in TYPES:
-        problems.append(f"unknown type {match['type']!r}; use one of "
-                        + ", ".join(TYPES))
+        problems.append(
+            f"unknown type {match['type']!r}; use one of " + ", ".join(TYPES)
+        )
     if match["scope"] is not None and match["scope"] not in SCOPES:
-        problems.append(f"unknown scope {match['scope']!r}; use one of "
-                        + ", ".join(SCOPES))
+        problems.append(
+            f"unknown scope {match['scope']!r}; use one of "
+            + ", ".join(SCOPES)
+        )
     subject = match["subject"]
     if not subject or subject != subject.strip():
         problems.append("subject is empty or has surrounding spaces")
     elif subject.endswith("."):
         problems.append("subject ends with a period")
     if len(header) > HEADER_LIMIT:
-        problems.append(f"header is {len(header)} characters long; the "
-                        f"limit is {HEADER_LIMIT}")
+        problems.append(
+            f"header is {len(header)} characters long; the "
+            f"limit is {HEADER_LIMIT}"
+        )
     if re.match(r"(fixup|squash|amend)!", header):
         problems.append("fixup, squash and amend commits must be squashed")
     if len(lines) > 1 and lines[1]:
@@ -90,8 +128,9 @@ def check_message(message):
     paragraphs = "\n".join(lines[1:]).strip("\n").split("\n\n")
     last = paragraphs[-1].splitlines() if len(lines) > 2 else []
     for line in last:
-        if re.match(r"breaking[ -]change", line, re.IGNORECASE) and \
-                not re.match(r"BREAKING[ -]CHANGE: \S", line):
+        if re.match(
+            r"breaking[ -]change", line, re.IGNORECASE
+        ) and not re.match(r"BREAKING[ -]CHANGE: \S", line):
             problems.append(f"malformed breaking-change footer: {line!r}")
     if last and FOOTER.match(last[0]):
         for line in last:
@@ -102,8 +141,13 @@ def check_message(message):
 
 def git(*arguments, check=True):
     """Run git in the repository and return its standard output."""
-    result = subprocess.run(["git", *arguments], cwd=ROOT, check=check,
-                            capture_output=True, text=True)
+    result = subprocess.run(
+        ["git", *arguments],
+        cwd=ROOT,
+        check=check,
+        capture_output=True,
+        text=True,
+    )
     return result.stdout if check else result
 
 
@@ -118,29 +162,42 @@ def check_range(revision_range, signatures):
         for problem in check_message(message):
             problems.append(f"{short}: {problem}")
         if commit in merges:
-            problems.append(f"{short}: merge commit; history must be "
-                            "linear")
+            problems.append(f"{short}: merge commit; history must be linear")
         if signatures:
-            result = git("-c", "gpg.ssh.allowedSignersFile="
-                         + str(ALLOWED_SIGNERS), "verify-commit", commit,
-                         check=False)
+            result = git(
+                "-c",
+                "gpg.ssh.allowedSignersFile=" + str(ALLOWED_SIGNERS),
+                "verify-commit",
+                commit,
+                check=False,
+            )
             if result.returncode != 0:
-                problems.append(f"{short}: no valid signature from a key of "
-                                ".github/allowed_signers")
-    print(f"check_commits: {len(commits)} commits in {revision_range}",
-          file=sys.stderr)
+                problems.append(
+                    f"{short}: no valid signature from a key of "
+                    ".github/allowed_signers"
+                )
+    print(
+        f"check_commits: {len(commits)} commits in {revision_range}",
+        file=sys.stderr,
+    )
     return problems
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--message-file", type=pathlib.Path,
-                        help="check the message in this file")
-    parser.add_argument("--signatures", action="store_true",
-                        help="also require a signature from an allowed "
-                             "signer")
-    parser.add_argument("ranges", nargs="*",
-                        help="revision ranges, such as origin/main..HEAD")
+    parser.add_argument(
+        "--message-file",
+        type=pathlib.Path,
+        help="check the message in this file",
+    )
+    parser.add_argument(
+        "--signatures",
+        action="store_true",
+        help="also require a signature from an allowed signer",
+    )
+    parser.add_argument(
+        "ranges", nargs="*", help="revision ranges, such as origin/main..HEAD"
+    )
     options = parser.parse_args()
     if (options.message_file is None) == (not options.ranges):
         parser.error("give either --message-file or revision ranges")
@@ -155,8 +212,10 @@ def main():
     for problem in problems:
         print(f"check_commits: {problem}", file=sys.stderr)
     if problems and options.message_file is not None:
-        print("See CONTRIBUTING.md for the commit message format.",
-              file=sys.stderr)
+        print(
+            "See CONTRIBUTING.md for the commit message format.",
+            file=sys.stderr,
+        )
     return 1 if problems else 0
 
 

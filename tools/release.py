@@ -42,24 +42,32 @@ HEADER = ROOT / "inc" / "libxxh3" / "xxh3.h"
 CHANGELOG = ROOT / "CHANGELOG.md"
 REPOSITORY = check_changelog.REPOSITORY
 VERSION = re.compile(check_changelog.SEMVER)
-BREAKING = re.compile(r"^[a-z]+(\([^()]*\))?!:|^BREAKING[ -]CHANGE: ",
-                      re.MULTILINE)
+BREAKING = re.compile(
+    r"^[a-z]+(\([^()]*\))?!:|^BREAKING[ -]CHANGE: ", re.MULTILINE
+)
 
 
 def git(*arguments, check=True):
     """Run git in the repository and return its standard output."""
-    result = subprocess.run(["git", *arguments], cwd=ROOT, check=False,
-                            capture_output=True, text=True)
+    result = subprocess.run(
+        ["git", *arguments],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     if check and result.returncode != 0:
-        sys.exit(f"release: git {' '.join(arguments)} failed:\n"
-                 f"{result.stderr}")
+        sys.exit(
+            f"release: git {' '.join(arguments)} failed:\n{result.stderr}"
+        )
     return result.stdout.strip() if check else result
 
 
 def previous_tag():
     """The latest release tag reachable from HEAD, or None."""
-    result = git("describe", "--tags", "--abbrev=0", "--match",
-                 "v[0-9]*", check=False)
+    result = git(
+        "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", check=False
+    )
     return result.stdout.strip() if result.returncode == 0 else None
 
 
@@ -86,8 +94,10 @@ def check_bump(old, new, bump):
     if old_core[0] == 0 and bump == "major":
         bump = "minor"
     position = {"major": 0, "minor": 1, "patch": 2}[bump]
-    if new_core[:position + 1] == old_core[:position + 1] and \
-            new_core != old_core:
+    if (
+        new_core[: position + 1] == old_core[: position + 1]
+        and new_core != old_core
+    ):
         return f"the commits since v{old} call for a {bump} bump"
     return None
 
@@ -98,7 +108,9 @@ def bump_header(text, version):
     for name, number in zip(("MAJOR", "MINOR", "PATCH"), numbers):
         text, count = re.subn(
             rf"(#define XXH3_VERSION_{name} \()[0-9]+(U\))",
-            rf"\g<1>{number}\g<2>", text)
+            rf"\g<1>{number}\g<2>",
+            text,
+        )
         if count != 1:
             sys.exit(f"release: XXH3_VERSION_{name} not found in xxh3.h")
     return text
@@ -106,14 +118,16 @@ def bump_header(text, version):
 
 def roll_changelog(text, version, date, tag):
     """Move the [Unreleased] changes to a new release section."""
-    match = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[|^\[)", text,
-                      re.MULTILINE | re.DOTALL)
+    match = re.search(
+        r"^## \[Unreleased\]\n(.*?)(?=^## \[|^\[)",
+        text,
+        re.MULTILINE | re.DOTALL,
+    )
     if match is None or "### " not in match.group(1):
         sys.exit("release: CHANGELOG.md has no [Unreleased] changes")
     changes = match.group(1).strip("\n")
-    section = (f"## [Unreleased]\n\n## [{version}] - {date}\n\n"
-               f"{changes}\n\n")
-    text = text[:match.start()] + section + text[match.end():]
+    section = f"## [Unreleased]\n\n## [{version}] - {date}\n\n{changes}\n\n"
+    text = text[: match.start()] + section + text[match.end() :]
     if tag:
         link = f"[{version}]: {REPOSITORY}/compare/{tag}...v{version}"
     else:
@@ -121,7 +135,9 @@ def roll_changelog(text, version, date, tag):
     text, count = re.subn(
         r"^\[unreleased\]: \S+$",
         f"[unreleased]: {REPOSITORY}/compare/v{version}...HEAD\n{link}",
-        text, flags=re.MULTILINE)
+        text,
+        flags=re.MULTILINE,
+    )
     if count != 1:
         sys.exit("release: the [unreleased] link is missing")
     return text
@@ -130,14 +146,25 @@ def roll_changelog(text, version, date, tag):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("version")
-    parser.add_argument("--date", default=datetime.datetime.now(
-        datetime.timezone.utc).date().isoformat())
+    parser.add_argument(
+        "--date",
+        default=datetime.datetime.now(datetime.timezone.utc)
+        .date()
+        .isoformat(),
+    )
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--force", action="store_true",
-                        help="accept a smaller bump than the commits ask")
-    parser.add_argument("--trailer", action="append", default=[],
-                        help="trailer for the release commit, such as "
-                             "'Co-Authored-By: Name <address>'")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="accept a smaller bump than the commits ask",
+    )
+    parser.add_argument(
+        "--trailer",
+        action="append",
+        default=[],
+        help="trailer for the release commit, such as "
+        "'Co-Authored-By: Name <address>'",
+    )
     options = parser.parse_args()
     version = options.version
     if VERSION.fullmatch(version) is None:
@@ -146,8 +173,10 @@ def main():
     if git("status", "--porcelain", "--untracked-files=no"):
         sys.exit("release: commit or stash the changes first")
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
-    if branch != "main" and re.fullmatch(r"release/[0-9]+\.[0-9]+",
-                                         branch) is None:
+    if (
+        branch != "main"
+        and re.fullmatch(r"release/[0-9]+\.[0-9]+", branch) is None
+    ):
         sys.exit(f"release: on {branch}; release from main or release/X.Y")
     if git("tag", "--list", f"v{version}"):
         sys.exit(f"release: tag v{version} already exists")
@@ -160,36 +189,58 @@ def main():
     old_header = HEADER.read_text(encoding="utf-8")
     old_changelog = CHANGELOG.read_text(encoding="utf-8")
     new_header = bump_header(old_header, version)
-    new_changelog = roll_changelog(old_changelog, version, options.date,
-                                   tag)
+    new_changelog = roll_changelog(old_changelog, version, options.date, tag)
     problems = check_changelog.check(new_changelog, version)
     if problems:
-        sys.exit("release: the new changelog is invalid:\n"
-                 + "\n".join(problems))
+        sys.exit(
+            "release: the new changelog is invalid:\n" + "\n".join(problems)
+        )
     notes = check_changelog.notes(new_changelog, version)
 
     if options.dry_run:
-        for path, old, new in ((HEADER, old_header, new_header),
-                               (CHANGELOG, old_changelog, new_changelog)):
+        for path, old, new in (
+            (HEADER, old_header, new_header),
+            (CHANGELOG, old_changelog, new_changelog),
+        ):
             name = path.relative_to(ROOT).as_posix()
-            sys.stdout.writelines(difflib.unified_diff(
-                old.splitlines(True), new.splitlines(True),
-                f"a/{name}", f"b/{name}"))
+            sys.stdout.writelines(
+                difflib.unified_diff(
+                    old.splitlines(True),
+                    new.splitlines(True),
+                    f"a/{name}",
+                    f"b/{name}",
+                )
+            )
         print(f"\nTag v{version} message:\nlibxxh3 {version}\n\n{notes}")
         return 0
 
     HEADER.write_text(new_header, encoding="utf-8")
     CHANGELOG.write_text(new_changelog, encoding="utf-8")
     git("add", "--", str(HEADER), str(CHANGELOG))
-    trailers = [argument for trailer in options.trailer
-                for argument in ("--trailer", trailer)]
-    git("commit", "--gpg-sign", "--message",
-        f"chore(release): {version}", *trailers)
-    git("tag", "--sign", f"v{version}", "--message",
-        f"libxxh3 {version}\n\n{notes}")
-    print(f"Created the release commit and the signed tag v{version}.\n"
-          f"Publish them with:\n"
-          f"  git push --atomic origin {branch} v{version}")
+    trailers = [
+        argument
+        for trailer in options.trailer
+        for argument in ("--trailer", trailer)
+    ]
+    git(
+        "commit",
+        "--gpg-sign",
+        "--message",
+        f"chore(release): {version}",
+        *trailers,
+    )
+    git(
+        "tag",
+        "--sign",
+        f"v{version}",
+        "--message",
+        f"libxxh3 {version}\n\n{notes}",
+    )
+    print(
+        f"Created the release commit and the signed tag v{version}.\n"
+        f"Publish them with:\n"
+        f"  git push --atomic origin {branch} v{version}"
+    )
     return 0
 
 
