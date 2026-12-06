@@ -78,6 +78,12 @@ FOOTER = re.compile(
     r"(?:BREAKING CHANGE|BREAKING-CHANGE|[A-Za-z][A-Za-z0-9-]*)"
     r"(?:: | #)"
 )
+# A line that uses a breaking-change token, well formed or not, and the
+# only form that tools/release.py reads.
+BREAKING_TOKEN = re.compile(r"breaking[ -]changes?\s*[:#]", re.IGNORECASE)
+BREAKING_FOOTER = re.compile(r"BREAKING[ -]CHANGE: \S")
+# The headers of git commit --fixup, --squash and --fixup=amend:.
+SQUASH = re.compile(r"(?:fixup|squash|amend)!")
 SCISSORS = "# ------------------------ >8 ------------------------"
 DESCRIPTION = (__doc__ or "").partition("\n")[0]
 
@@ -127,25 +133,26 @@ def header_problems(header: str, match: re.Match[str]) -> list[str]:
             f"header is {len(header)} characters long; the "
             f"limit is {HEADER_LIMIT}"
         )
-    if re.match(r"(fixup|squash|amend)!", header):
-        problems.append("fixup, squash and amend commits must be squashed")
     return problems
 
 
 def footer_problems(lines: list[str]) -> list[str]:
     """Return the problems of the footers of a cleaned message.
 
-    Footers form the last paragraph when its first line starts with a
-    token; a breaking-change footer must use the exact upper case.
+    A line that uses a breaking-change token must have the exact form
+    "BREAKING CHANGE: description", wherever it is: tools/release.py
+    reads that form on any line, and nothing else. Footers form the last
+    paragraph when its first line starts with a token. Each other line
+    of it must then start with a token, or with a space to continue the
+    value above, so that git reads the same trailers.
     """
-    paragraphs = "\n".join(lines[1:]).strip("\n").split("\n\n")
-    last = paragraphs[-1].splitlines() if len(lines) > HEADER_LINES else []
     problems = [
         f"malformed breaking-change footer: {line!r}"
-        for line in last
-        if re.match(r"breaking[ -]change", line, re.IGNORECASE)
-        and not re.match(r"BREAKING[ -]CHANGE: \S", line)
+        for line in lines[1:]
+        if BREAKING_TOKEN.match(line) and not BREAKING_FOOTER.match(line)
     ]
+    paragraphs = "\n".join(lines[1:]).strip("\n").split("\n\n")
+    last = paragraphs[-1].splitlines() if len(lines) > HEADER_LINES else []
     if last and FOOTER.match(last[0]):
         problems.extend(
             f"footer line without a token: {line!r}"
@@ -161,6 +168,8 @@ def check_message(message: str) -> list[str]:
     if not lines:
         return ["empty message"]
     header = lines[0]
+    if SQUASH.match(header):
+        return ["fixup, squash and amend commits must be squashed"]
     match = HEADER.fullmatch(header)
     if match is None:
         return [f"header is not 'type(scope)!: subject': {header!r}"]

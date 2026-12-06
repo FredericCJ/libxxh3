@@ -67,7 +67,15 @@ Scopes: `api`, `arm`, `backend`, `bench`, `ci`, `cmake`, `core`, `cpu`, `deps`,
 `tools` and `x86`.
 
 A `!` after the type or scope, or a `BREAKING CHANGE:` footer, marks a
-breaking change, which calls for a major version.
+breaking change, which calls for a major version. The footer must have
+exactly that form, in upper case and followed by a colon and a space,
+because `tools/release.py` reads no other: the check rejects any other
+spelling of it, wherever it appears in the message.
+
+Footers form the last paragraph, which starts with a footer. A footer
+that goes on to the next line indents that line, so that git reads the
+same trailers. Commits made with `git commit --fixup` or `--squash`
+must be squashed before they are pushed.
 
 `.githooks/commit-msg` checks each message as it is written. The CI
 conformance job checks the messages and the signatures of all new commits.

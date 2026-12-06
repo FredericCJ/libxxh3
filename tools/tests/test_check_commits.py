@@ -54,6 +54,8 @@ NO_SIGNATURE = "no valid signature from a key of .github/allowed_signers"
         ),
         "feat: x   \n",
         "build: " + "x" * 65,
+        "docs: x\n\nBreaking changes are listed in the changelog.",
+        "docs: x\n\nBREAKING CHANGE: y\n\nCo-Authored-By: A <a@b>",
     ],
 )
 def test_accepted_messages(message: str) -> None:
@@ -97,17 +99,20 @@ def test_accepted_messages(message: str) -> None:
             "build: " + "x" * 66,
             ["header is 73 characters long; the limit is 72"],
         ),
-        (
-            "fixup!: x",
-            [
-                f"unknown type 'fixup'; use one of {TYPES}",
-                "fixup, squash and amend commits must be squashed",
-            ],
-        ),
-        # git's own fixup header fails the grammar before the fixup rule.
+        # The headers that git writes for --fixup, --squash and
+        # --fixup=amend: get the actionable message, alone.
+        ("fixup!: x", ["fixup, squash and amend commits must be squashed"]),
         (
             "fixup! feat: x",
-            ["header is not 'type(scope)!: subject': 'fixup! feat: x'"],
+            ["fixup, squash and amend commits must be squashed"],
+        ),
+        (
+            "squash! fix(core): y",
+            ["fixup, squash and amend commits must be squashed"],
+        ),
+        (
+            "amend! docs: z\n\nNew text.",
+            ["fixup, squash and amend commits must be squashed"],
         ),
         ("feat: x\nbody", ["the header must be followed by a blank line"]),
         (
@@ -123,10 +128,26 @@ def test_accepted_messages(message: str) -> None:
             ["footer line without a token: 'not a footer'"],
         ),
         # A last paragraph whose first line looks like a footer is read
-        # as footers.
+        # as footers, which git reads as trailers only when every other
+        # line is a footer or an indented continuation.
         (
             "feat: x\n\nNote: this\ncontinues here",
             ["footer line without a token: 'continues here'"],
+        ),
+        # tools/release.py reads "BREAKING CHANGE: " on any line, so a
+        # malformed one is rejected wherever it is, not only in the last
+        # paragraph: here, the trailers come after it.
+        (
+            "feat: x\n\nbreaking change: y\n\nCo-Authored-By: A <a@b>",
+            ["malformed breaking-change footer: 'breaking change: y'"],
+        ),
+        (
+            "feat: x\n\nBody.\nBREAKING CHANGES: y\n\nRefs: #1",
+            ["malformed breaking-change footer: 'BREAKING CHANGES: y'"],
+        ),
+        (
+            "fix: x\n\nBreaking-Change #3\nmore text\n\nRefs: #1",
+            ["malformed breaking-change footer: 'Breaking-Change #3'"],
         ),
     ],
 )
