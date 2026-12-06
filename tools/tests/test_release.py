@@ -304,6 +304,12 @@ def test_tree_must_be_clean(project: Repo) -> None:
     )
 
 
+def test_tools_leave_the_tree_clean(project: Repo) -> None:
+    """Importing the sibling modules writes nothing into the repository."""
+    assert project.tool("release.py", "--help").returncode == 0
+    assert project.git("status", "--porcelain", "--ignored") == ""
+
+
 def test_staged_changes_also_count(project: Repo) -> None:
     project.write("new.txt", "staged\n")
     project.git("add", "new.txt")

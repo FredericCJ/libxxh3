@@ -45,7 +45,11 @@ def isolated(
     HOME is tmp_path, the global git config is an empty temporary file,
     the system config is ignored and no ssh-agent is reachable, so git
     can only sign with the throwaway keys that the tests create. A fake
-    gh, first on the PATH, records any call; none is expected.
+    gh, first on the PATH, records any call; none is expected. Python
+    writes no bytecode: a tool that imports a sibling module would
+    otherwise leave tools/__pycache__/ in its temporary repository, which
+    no .gitignore hides, and the tools that require a clean tree would
+    refuse to run.
     """
     for name in list(os.environ):
         if name.startswith("GIT_") or name in LEAKY_VARIABLES:
@@ -59,6 +63,7 @@ def isolated(
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     monkeypatch.setenv("GIT_TERMINAL_PROMPT", "0")
     monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
     fake_bin = tmp_path / "fake-bin"
     write_program(fake_bin / "gh", FAKE_GH)
     gh_log = tmp_path / "gh.log"
