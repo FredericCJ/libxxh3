@@ -12,6 +12,8 @@ shared library together with the layout of the public types, among them
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-06
+
 ### Added
 
 - `xxh3_version_string()` returns the full version of the linked library,
@@ -161,5 +163,6 @@ shared library together with the layout of the public types, among them
   Together they cover conformance, static analysis, native, emulated and
   cross-architecture tests, packaging, documentation and releases.
 
-[unreleased]: https://github.com/FredericCJ/libxxh3/compare/v1.0.0...HEAD
+[unreleased]: https://github.com/FredericCJ/libxxh3/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/FredericCJ/libxxh3/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/FredericCJ/libxxh3/releases/tag/v1.0.0
