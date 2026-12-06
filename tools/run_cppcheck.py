@@ -219,20 +219,28 @@ def count_findings(
 ) -> int:
     """Count the findings of a cppcheck run; echo a text report.
 
-    A failed run that reports nothing counts as one finding, and its
-    output is echoed instead.
+    A run that fails, or that writes no SARIF report, counts at least one
+    finding, and everything it printed is echoed.
     """
-    if sarif is not None:
+    failed = result.returncode != 0
+    echoed = ""
+    if sarif is None:
+        findings = len([line for line in result.stderr.splitlines() if line])
+        echoed = result.stderr
+        sys.stderr.write(echoed)
+    elif sarif.is_file():
         report = json.loads(sarif.read_text(encoding="utf-8"))
         findings = sum(
             len(run.get("results", [])) for run in report.get("runs", [])
         )
     else:
-        findings = len([line for line in result.stderr.splitlines() if line])
-        sys.stderr.write(result.stderr)
-    if result.returncode != 0 and findings == 0:
-        sys.stderr.write(result.stdout + result.stderr)
-        findings = 1
+        findings = 0
+        failed = True
+    if failed:
+        sys.stderr.write(result.stdout)
+        if not echoed:
+            sys.stderr.write(result.stderr)
+        findings = max(findings, 1)
     return findings
 
 

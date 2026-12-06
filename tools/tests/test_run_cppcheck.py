@@ -69,6 +69,12 @@ if mode == "fail":
 if mode == "fail-loudly":
     print("cppcheck: failed", file=sys.stderr)
     sys.exit(1)
+if mode == "fail-both":
+    print("cppcheck: checking a.c")
+    print("cppcheck: failed", file=sys.stderr)
+    sys.exit(1)
+if mode == "no-report":
+    sys.exit(0)
 if "--output-file" in options:
     results = [{"ruleId": "x"}] * (2 if mode == "findings" else 0)
     pathlib.Path(options["--output-file"]).write_text(
@@ -300,8 +306,40 @@ def test_cppcheck_failure_without_sarif_report(
     result = repo.tool(
         "run_cppcheck.py", str(build), "--sarif", str(tmp_path / "r.sarif")
     )
-    assert (result.returncode, result.stdout) == (1, "")
-    assert "FileNotFoundError" in result.stderr
+    assert result.returncode == 1
+    assert result.stdout == (
+        "library: 2 files, 1 findings\nprograms: 1 files, 1 findings\n"
+    )
+    assert result.stderr == "cppcheck: error: something went wrong\n" * 2
+
+
+def test_cppcheck_success_without_sarif_report(
+    repo: Repo,
+    bench: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_CPPCHECK", "no-report")
+    build = configure(repo, database(repo, bench))
+    result = repo.tool(
+        "run_cppcheck.py", str(build), "--sarif", str(tmp_path / "r.sarif")
+    )
+    assert result.returncode == 1
+    assert result.stdout == (
+        "library: 2 files, 1 findings\nprograms: 1 files, 1 findings\n"
+    )
+
+
+def test_cppcheck_failure_keeps_both_outputs(
+    repo: Repo,
+    bench: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_CPPCHECK", "fail-both")
+    build = configure(repo, database(repo, bench))
+    result = repo.tool("run_cppcheck.py", str(build))
+    assert result.returncode == 1
+    assert result.stderr == ("cppcheck: failed\ncppcheck: checking a.c\n" * 2)
 
 
 def test_sarif_reports(
