@@ -4,11 +4,13 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
-"""Failure-path tests of the CI scripts in ci/ and .githooks/.
+"""Failure-path tests of the CI scripts in ci/.
 
 A CI script that exits 0 after a failure turns a red job green, so each
 script's usage errors and refusals are checked by exit status. The
-installer of pinned tools runs against a fake curl, offline.
+installer of pinned tools runs against a fake curl, offline. No test runs
+git in this checkout, whose owner may differ from the test user in CI;
+test_hooks.py tests the git hooks in temporary repositories.
 """
 
 import hashlib
@@ -74,24 +76,6 @@ def test_check_package_rejects_an_empty_prefix(tmp_path: pathlib.Path) -> None:
     done = run(["sh", "ci/check_package.sh", str(prefix)])
     assert done.returncode == 1
     assert "no libxxh3 installation" in done.stderr
-
-
-@pytest.mark.parametrize(
-    ("message", "accepted"),
-    [
-        ("ci: lint the shell scripts\n", True),
-        ("feat(api)!: drop the old entry point\n", True),
-        ("Lint the shell scripts\n", False),
-        ("ci lint the shell scripts\n", False),
-    ],
-)
-def test_commit_msg_hook(
-    tmp_path: pathlib.Path, message: str, *, accepted: bool
-) -> None:
-    file = tmp_path / "COMMIT_EDITMSG"
-    file.write_text(message, encoding="utf-8")
-    done = run(["sh", ".githooks/commit-msg", str(file)])
-    assert (done.returncode == 0) is accepted, done.stdout + done.stderr
 
 
 FAKE_CURL = """#!/bin/sh
