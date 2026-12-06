@@ -34,11 +34,18 @@ repository, or to the directory given with `-b`.
 
 A job name is either:
 - one of `style`, `tooling`, `dockerfile`, `lint`, `package-x86_64`,
-  `package-aarch64`, `package-riscv64`, `abi-x86_64`, `abi-aarch64`,
-  `abi-riscv64` and `upstream-oracle` (see `ci/run_job.sh`);
+  `package-aarch64`, `package-riscv64`, `reproducible-x86_64`,
+  `reproducible-aarch64`, `reproducible-riscv64`, `abi-x86_64`,
+  `abi-aarch64`, `abi-riscv64` and `upstream-oracle` (see
+  `ci/run_job.sh`);
 - a CMake workflow preset without its `ci-` prefix.
 
-`package-aarch64` and `abi-aarch64` need an AArch64 host. The `abi-*` jobs
+`reproducible-ARCH` compares its rebuild with the archives that
+`package-ARCH`, and on x86-64 `docs`, left in `build/packages/`, so run
+those first: `ci/run_local.sh package-x86_64 docs reproducible-x86_64`. It
+rebuilds the committed sources (`HEAD`), so commit your changes first.
+`package-aarch64`, `reproducible-aarch64` and `abi-aarch64` need an
+AArch64 host. The `abi-*` jobs
 need the release tags in the clone. `dockerfile` runs on the host,
 because it needs Docker. `tooling` downloads its pinned tools into
 `build/tooling` on its first run. `reference` and `lint` download the pinned

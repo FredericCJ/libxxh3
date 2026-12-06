@@ -27,8 +27,10 @@ xxHash:
   each job runs a workflow preset (`cmake --workflow --preset ci-NAME`) that
   configures, builds and tests.
 - **Release what was tested.** The release workflow calls the CI workflow. It
-  then publishes the packages and documentation that this CI run built and
-  tested; nothing is rebuilt.
+  then publishes the archives that this CI run built and tested: the
+  packages, the documentation and the sources. Nothing is built at
+  publication, and CI has rebuilt each archive identically on another
+  runner.
 - **Least privilege.** Workflows default to read-only contents. Only the
   release job may write a release, and only the Pages job may deploy. Every
   third-party action is pinned to a full commit SHA, with its version in a
@@ -66,8 +68,9 @@ xxHash:
 | `aarch64-gcc`, `aarch64-clang` | x86-64 | QEMU: NEON alone, then SVE2 with vector lengths of 128, 256, 384, 512 and 2048 bits |
 | `riscv64-clang`, `riscv64-gcc` | x86-64 | QEMU: without the V extension, then RVV with VLEN 128, 256, 512 and 1024 |
 | arm64 jobs | arm64 | Native AArch64: release builds with both compilers, sanitizers and the differential test |
-| Documentation | x86-64 | Doxygen with warnings as errors, and its gate test; the HTML is kept as an artifact |
-| Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is checked: its name, root directory and version fields (`tools/check_dist.py`), exported symbols, and the C and C++ examples built against the installed CMake package and pkg-config file (natively with G++ and Clang++) |
+| Documentation | x86-64 | Doxygen with warnings as errors, and its gate test; the HTML is kept as an artifact. The job also writes the documentation and source archives of a release (`package-noarch`) |
+| Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is normalized (`tools/repro_archive.py`) and checked: its name, root directory and version fields (`tools/check_dist.py`), exported symbols, and the C and C++ examples built against the installed CMake package and pkg-config file (natively with G++ and Clang++) |
+| Reproducible | x86-64, arm64, x86-64 | Rebuilds the package of each architecture, and on x86-64 the documentation and source archives, on another runner, from a copy of the committed sources at another path, under another umask, time zone and locale. Each archive must be identical to the one of the package or documentation job; diffoscope explains a difference, kept as an artifact. See [reproducible builds](reproducibility.md) |
 | ABI | x86-64, arm64, x86-64 | Binary compatibility with the latest stable release, on x86-64 and AArch64 natively and RV64 under QEMU (`ci/check_abi.sh`). `abidiff` compares the two shared libraries, built from source with debug information; an incompatible change fails without a MAJOR version. The release's own API test, regression test and example then run against the new library alone. The `abidiff` report is kept as an artifact. See [compatibility](compatibility.md) |
 | Validation report | x86-64 | Renders the evidence that the test, arm64 and package jobs collected into one table: what ran where, which kernel each run selected and exercised, and the test counts. It fails when a test failed, when the jobs tested different commits, or when a compiled kernel was exercised by no run. The report goes to the run summary and the `validation-report` artifact. See [validation](validation.md) |
 | Benchmark | x86-64 | On pushes to `main` only, informational |
@@ -207,7 +210,8 @@ tag starts `release.yml`:
    of every asset, and the right digests in `SHA256SUMS`. The release
    carries:
    - the three packages built by CI;
-   - the documentation archive and the source archive (`git archive`);
+   - the documentation and source archives built by CI (`git archive` for
+     the sources);
    - `SHA256SUMS`;
    - build-provenance attestations for every archive.
 

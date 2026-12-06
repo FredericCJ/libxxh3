@@ -20,7 +20,8 @@ STRIP_FROM_PATH        = @libxxh3_BINARY_DIR@ \
                          @libxxh3_SOURCE_DIR@
 STRIP_FROM_INC_PATH    = @libxxh3_SOURCE_DIR@/inc \
                          @XXH3_GENERATED_INCLUDE_DIR@ \
-                         @libxxh3_SOURCE_DIR@/src
+                         @libxxh3_SOURCE_DIR@/src \
+                         @libxxh3_SOURCE_DIR@/test
 OPTIMIZE_OUTPUT_FOR_C  = YES
 MARKDOWN_SUPPORT       = YES
 TOC_INCLUDE_HEADINGS   = 2

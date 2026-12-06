@@ -15,7 +15,11 @@
 # The workflows that run the test suite (all but analyzer, bench and
 # docs) and the package-ARCH jobs then write the evidence of their test
 # runs to build/validation/JOB-MACHINE.json (tools/validation_report.py
-# collect), even when a test fails. The other jobs are:
+# collect), even when a test fails. The docs job also writes the release
+# archives of the documentation and of the sources to build/packages/.
+# Every archive takes its times from the commit (SOURCE_DATE_EPOCH) and is
+# written by tools/repro_archive.py or git archive, so that a rebuild gives
+# the same bytes. The other jobs are:
 #   style          clang-format, BARR-C:2018 checker and changelog check
 #   tooling        linters and tests of the tooling: shell scripts
 #                  (shellcheck, shfmt), workflows (actionlint, zizmor
@@ -27,6 +31,13 @@
 #                  AArch64 and RV64
 #   package-ARCH   release archive for ARCH (x86_64, aarch64 or riscv64),
 #                  checked as a client uses it
+#   reproducible-ARCH
+#                  rebuilds the release archive for ARCH, and on x86_64
+#                  those of the docs job, from a copy of the sources at
+#                  another path, under another umask, time zone and locale;
+#                  each must equal the one in build/packages/ (built by
+#                  the package-ARCH and docs jobs), or diffoscope explains
+#                  the difference in build/reproducible-ARCH/
 #   abi-ARCH       binary interface of the working tree against the latest
 #                  stable release, for ARCH (x86_64 and aarch64 natively,
 #                  riscv64 cross-compiled), with the release's consumers
@@ -40,6 +51,14 @@
 set -eu
 
 cd "$(dirname "$0")/.."
+
+# The time of every archive member, and of anything else that a tool would
+# date: the commit time, unless the caller chose one.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ] \
+    && git rev-parse --quiet --verify HEAD >/dev/null 2>&1; then
+    SOURCE_DATE_EPOCH="$(git log -1 --format=%ct HEAD)"
+    export SOURCE_DATE_EPOCH
+fi
 
 style()
 {
@@ -161,6 +180,8 @@ package()
     arch="$1"
     rm -f build/packages/libxxh3-*-linux-"${arch}".tar.gz
     tested_workflow "release-${arch}" "package-${arch}"
+    python3 tools/repro_archive.py normalize \
+        build/packages/libxxh3-*-linux-"${arch}".tar.gz
     # The name, root directory and version fields carry the full version.
     python3 tools/check_dist.py "$(python3 tools/version_source.py)" \
         build/packages/libxxh3-*-linux-"${arch}".tar.gz
@@ -177,6 +198,108 @@ package()
         export XXH3_CXX_COMPILERS
     fi
     ci/check_package.sh "build/unpacked-${arch}"/libxxh3-*-linux-"${arch}"
+}
+
+# The HTML documentation built in $1/build/docs, as a release archive in
+# $1/build/packages.
+docs_archive()
+{
+    version="$(python3 tools/version_source.py)"
+    mkdir -p "$1/build/packages"
+    python3 tools/repro_archive.py pack \
+        --root "libxxh3-${version}-docs-html" \
+        --output "$1/build/packages/libxxh3-${version}-docs-html.tar.gz" \
+        "$1/build/docs/doc/html"
+}
+
+# The committed sources, as a release archive in $1. git archive takes the
+# member times from the commit, and compresses without a time or a name.
+source_archive()
+{
+    version="$(python3 tools/version_source.py)"
+    mkdir -p "$1"
+    git archive --format=tar.gz --prefix="libxxh3-${version}/" \
+        --output="$1/libxxh3-${version}-src.tar.gz" HEAD
+}
+
+# The documentation, then the release archives that do not depend on the
+# architecture: the documentation and the sources.
+docs()
+{
+    cmake --workflow --preset ci-docs
+    rm -f build/packages/libxxh3-*-docs-html.tar.gz \
+        build/packages/libxxh3-*-src.tar.gz
+    docs_archive .
+    source_archive build/packages
+    version="$(python3 tools/version_source.py)"
+    python3 tools/check_dist.py "${version}" \
+        "build/packages/libxxh3-${version}-docs-html.tar.gz" \
+        "build/packages/libxxh3-${version}-src.tar.gz"
+}
+
+# Rebuild the release archives of $1, and on x86_64 those of the docs job,
+# then compare each with the one in build/packages/, which another build
+# wrote: in CI, the package and docs jobs, on other runners. The rebuild
+# starts from the committed sources, copied to another path, and runs under
+# another umask, time zone and locale. diffoscope explains a difference.
+reproducible()
+{
+    arch="$1"
+    version="$(python3 tools/version_source.py)"
+    out="$(pwd)/build/reproducible-${arch}"
+    names="libxxh3-${version}-linux-${arch}.tar.gz"
+    if [ "${arch}" = "x86_64" ]; then
+        names="${names} libxxh3-${version}-docs-html.tar.gz"
+        names="${names} libxxh3-${version}-src.tar.gz"
+    fi
+    for name in ${names}; do
+        if [ ! -f "build/packages/${name}" ]; then
+            echo "run_job.sh: no build/packages/${name} to compare with" >&2
+            exit 1
+        fi
+    done
+    rm -rf "${out}"
+    mkdir -p "${out}/rebuilt"
+    work="$(mktemp -d)"
+    copy="${work}/libxxh3-rebuilt"
+    mkdir "${copy}"
+    (
+        umask 0027
+        git archive HEAD | tar -x -C "${copy}"
+        cd "${copy}"
+        TZ="UTC-14"
+        LC_ALL="C.UTF-8"
+        export TZ LC_ALL
+        cmake --preset "release-${arch}" >/dev/null
+        cmake --build --preset "release-${arch}"
+        cpack --preset "release-${arch}" >/dev/null
+        python3 tools/repro_archive.py normalize \
+            build/packages/libxxh3-*-linux-"${arch}".tar.gz
+        if [ "${arch}" = "x86_64" ]; then
+            cmake --workflow --preset ci-docs >/dev/null
+            docs_archive .
+        fi
+    )
+    cp "${copy}"/build/packages/libxxh3-*.tar.gz "${out}/rebuilt/"
+    if [ "${arch}" = "x86_64" ]; then
+        source_archive "${out}/rebuilt"
+    fi
+    rm -rf "${work}"
+    status=0
+    for name in ${names}; do
+        before="$(sha256sum <"build/packages/${name}" | cut -c1-64)"
+        after="$(sha256sum <"${out}/rebuilt/${name}" | cut -c1-64)"
+        if [ "${before}" = "${after}" ]; then
+            echo "reproducible: ${name} ${after}"
+        else
+            echo "run_job.sh: ${name} is not reproducible:" \
+                "${before}, then ${after}" >&2
+            diffoscope --text "${out}/${name}.diffoscope.txt" \
+                "build/packages/${name}" "${out}/rebuilt/${name}" || true
+            status=1
+        fi
+    done
+    return "${status}"
 }
 
 # The binary interface against the latest stable release (ci/check_abi.sh):
@@ -235,13 +358,19 @@ case "$1" in
     package-x86_64 | package-aarch64 | package-riscv64)
         package "${1#package-}"
         ;;
+    reproducible-x86_64 | reproducible-aarch64 | reproducible-riscv64)
+        reproducible "${1#reproducible-}"
+        ;;
+    docs)
+        docs
+        ;;
     abi-x86_64 | abi-aarch64 | abi-riscv64)
         abi "${1#abi-}"
         ;;
     upstream-oracle)
         upstream_oracle
         ;;
-    analyzer | bench | docs)
+    analyzer | bench)
         # These workflows do not run the test suite.
         cmake --workflow --preset "ci-$1"
         ;;

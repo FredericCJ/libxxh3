@@ -169,6 +169,7 @@ release is published.
 4. The release workflow verifies the tag and runs the full CI. It then
    publishes the GitHub release with the packages, the documentation, the
    source archive, `SHA256SUMS` and provenance attestations (see
-   [CI/CD](ci_cd.md)).
+   [CI/CD](ci_cd.md)). CI built every archive, and rebuilt it identically
+   on another runner (see [reproducible builds](reproducibility.md)).
 
 A patch release of an older line works the same way, from `release/X.Y`.

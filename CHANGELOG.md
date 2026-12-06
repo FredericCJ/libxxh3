@@ -32,6 +32,10 @@ shared library together with the layout of the public types, among them
   and RV64. abidiff compares the shared libraries, and an incompatible
   change fails without a new MAJOR version. The release's own tests and
   example must pass against the new library.
+- The release archives are reproducible. Built again from the tag, with
+  the image and the Ubuntu packages that CI pins, each one is identical to
+  the published one; CI rebuilds every archive on another runner and
+  compares. `doc/reproducibility.md` explains how to check a release.
 
 ### Changed
 
@@ -44,6 +48,8 @@ shared library together with the layout of the public types, among them
 - The binary packages and the documentation of a release candidate carry
   its full version, such as `1.1.0-rc.1`, in their names and contents:
   they used to say `1.1.0`.
+- The documentation pages of the test structures no longer show the
+  directory where the documentation was built.
 
 ## [1.0.0] - 2026-12-06
 

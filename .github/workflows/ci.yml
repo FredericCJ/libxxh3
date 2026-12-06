@@ -7,10 +7,11 @@
 #
 # Continuous integration: conformance, static analysis, tests on every
 # supported architecture and instruction set, documentation, release
-# packages, and binary compatibility with the latest release. Each job runs ci/run_job.sh in an Ubuntu 26.04 container, as
-# ci/run_local.sh does on a workstation; the Dockerfile check runs on the
-# runner, which has Docker. The release workflow calls this
-# workflow and publishes the packages and documentation that it built.
+# packages, their reproducibility, and binary compatibility with the
+# latest release. Each job runs ci/run_job.sh in an Ubuntu 26.04 container,
+# as ci/run_local.sh does on a workstation; the Dockerfile check runs on the
+# runner, which has Docker. The release workflow calls this workflow and
+# publishes the archives that it built.
 # See doc/ci_cd.md.
 name: CI
 
@@ -267,13 +268,22 @@ jobs:
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
         run: ci/install_deps.sh --snapshot base gcc docs
-      - name: Generate the HTML documentation
+      - name: Generate the HTML documentation, and archive it with the sources
         run: ci/run_job.sh docs
       - name: Keep the documentation
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-html
           path: build/docs/doc/html
+          if-no-files-found: error
+          retention-days: 14
+      - name: Keep the documentation and source archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-noarch
+          path: |
+            build/packages/libxxh3-*-docs-html.tar.gz
+            build/packages/libxxh3-*-src.tar.gz
           if-no-files-found: error
           retention-days: 14
 
@@ -325,6 +335,60 @@ jobs:
           name: package-${{ matrix.arch }}
           path: build/packages/libxxh3-*-linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
+          retention-days: 14
+
+  reproducible:
+    name: Reproducible ${{ matrix.arch }}
+    needs: [package, docs]
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04, deps: base gcc docs repro }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, deps: base gcc repro }
+          - { arch: riscv64, runner: ubuntu-24.04, deps: base clang riscv64 repro }
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        env:
+          DEPS: ${{ matrix.deps }}
+        run: |
+          # shellcheck disable=SC2086 # DEPS is a list of profiles
+          ci/install_deps.sh --snapshot ${DEPS}
+      - name: Download the package built by the package job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-${{ matrix.arch }}
+          path: build/packages
+      - name: Download the archives built by the documentation job
+        if: matrix.arch == 'x86_64'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-noarch
+          path: build/packages
+      - name: Rebuild on this runner and compare
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: ci/run_job.sh "reproducible-${ARCH}"
+      - name: Keep the differences
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reproducible-${{ matrix.arch }}
+          path: build/reproducible-${{ matrix.arch }}/
+          if-no-files-found: ignore
           retention-days: 14
 
   abi:
@@ -445,6 +509,7 @@ jobs:
       - arm64
       - docs
       - package
+      - reproducible
       - abi
       - validation
     runs-on: ubuntu-24.04

@@ -383,10 +383,84 @@ def test_run_job_collects_the_evidence_even_after_a_failure(
     )
 
 
-@pytest.mark.parametrize("job", ["analyzer", "bench", "docs"])
+@pytest.mark.parametrize("job", ["analyzer", "bench"])
 def test_run_job_collects_nothing_without_the_test_suite(
     tmp_path: pathlib.Path, job: str
 ) -> None:
     done, log = run_job(tmp_path, job, 0, 1)
     assert done.returncode == 0
     assert not log.exists()
+
+
+# Doxygen as the docs job runs it, whose output is dated FAKE_TIME.
+FAKE_DOCS_CMAKE = """\
+import os
+import pathlib
+
+html = pathlib.Path("build/docs/doc/html")
+html.mkdir(parents=True)
+number = os.environ["FAKE_PROJECT_NUMBER"]
+page = f'<span id="projectnumber">{number}</span>\\n'
+(html / "index.html").write_text(page, encoding="utf-8")
+time = int(os.environ["FAKE_TIME"])
+for path in (html / "index.html", html):
+    os.utime(path, (time, time))
+"""
+
+
+def archive_repo(path: pathlib.Path, version: str) -> Repo:
+    """A repository with run_job.sh, the archive tools and a version."""
+    files = {
+        name: (ROOT / name).read_text(encoding="utf-8")
+        for name in (
+            "ci/run_job.sh",
+            "tools/check_dist.py",
+            "tools/repro_archive.py",
+            "tools/version_source.py",
+        )
+    }
+    files["cmake/Xxh3Version.cmake"] = version_source(version)
+    return create_repo(path, files)
+
+
+def test_run_job_docs_writes_the_same_archives_twice(
+    tmp_path: pathlib.Path,
+) -> None:
+    repo = archive_repo(tmp_path / "repo", "1.2.3-rc.1")
+    cmake = write_program(tmp_path / "bin" / "cmake", FAKE_DOCS_CMAKE)
+    env = {
+        "PATH": f"{cmake.parent}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_PROJECT_NUMBER": "1.2.3-rc.1",
+    }
+    packages = repo.path / "build" / "packages"
+    digests = []
+    # Two builds at different times, under different umasks.
+    for time, umask in (("1000000000", "022"), ("2000000000", "077")):
+        shutil.rmtree(repo.path / "build", ignore_errors=True)
+        done = run(
+            ["sh", "-c", f"umask {umask} && exec sh ci/run_job.sh docs"],
+            env=env | {"FAKE_TIME": time},
+            cwd=repo.path,
+        )
+        assert done.returncode == 0, done.stderr
+        archives = sorted(packages.glob("*.tar.gz"))
+        assert [path.name for path in archives] == [
+            "libxxh3-1.2.3-rc.1-docs-html.tar.gz",
+            "libxxh3-1.2.3-rc.1-src.tar.gz",
+        ]
+        digests.append(
+            [hashlib.sha256(a.read_bytes()).digest() for a in archives]
+        )
+    assert digests[0] == digests[1]
+
+
+def test_run_job_reproducible_needs_the_archives_to_compare(
+    tmp_path: pathlib.Path,
+) -> None:
+    repo = archive_repo(tmp_path / "repo", "1.2.3")
+    done = run(["sh", "ci/run_job.sh", "reproducible-riscv64"], cwd=repo.path)
+    assert done.returncode == 1
+    assert (
+        "no build/packages/libxxh3-1.2.3-linux-riscv64.tar.gz to compare with"
+        in done.stderr
+    )
