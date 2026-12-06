@@ -32,7 +32,7 @@ jobs:
   verify:
     name: Verify the tag
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 10
     outputs:
       version: ${{ steps.check.outputs.version }}
@@ -50,7 +50,7 @@ jobs:
       - name: Trust the workspace
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
-        run: ci/install_deps.sh base
+        run: ci/install_deps.sh --snapshot base
       - name: Fetch the annotated tag
         env:
           TAG: ${{ github.ref_name }}

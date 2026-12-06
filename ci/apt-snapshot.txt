@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# The Ubuntu archive snapshot (snapshot.ubuntu.com) from which the CI jobs
+# and the development image install every package: ci/install_deps.sh
+# --snapshot. It must be at least as recent as the image that
+# .github/workflows/*.yml and ci/docker/Dockerfile pin by digest. Refresh
+# both with a pull request; the rolling lane of .github/workflows/
+# upstream.yml shows each week whether the live archive still passes.
+# See doc/reproducibility.md.
+20261206T000000Z

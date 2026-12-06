@@ -32,7 +32,7 @@ jobs:
   conformance:
     name: Conformance
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 20
     steps:
       - name: Install git
@@ -47,7 +47,7 @@ jobs:
       - name: Trust the workspace
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
-        run: ci/install_deps.sh base lint
+        run: ci/install_deps.sh --snapshot base lint
       - name: Check commit messages and signatures
         env:
           EVENT: ${{ github.event_name }}
@@ -71,7 +71,7 @@ jobs:
   tooling:
     name: Tooling
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 20
     steps:
       - name: Install git
@@ -86,7 +86,7 @@ jobs:
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
         # GCC builds the library in the tests of the version header.
-        run: ci/install_deps.sh base gcc
+        run: ci/install_deps.sh --snapshot base gcc
       - name: Lint and test the scripts, workflows, Dockerfile and CMake files
         env:
           # Lets zizmor run its online audits (impostor commits, known
@@ -110,7 +110,7 @@ jobs:
   lint:
     name: Static analysis
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 45
     steps:
       - name: Install git
@@ -124,14 +124,14 @@ jobs:
       - name: Trust the workspace
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
-        run: ci/install_deps.sh base gcc clang lint aarch64 riscv64
+        run: ci/install_deps.sh --snapshot base gcc clang lint aarch64 riscv64
       - name: clang-tidy and cppcheck (MISRA C) on x86-64, AArch64 and RV64
         run: ci/run_job.sh lint
 
   test:
     name: ${{ matrix.job }}
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -175,7 +175,7 @@ jobs:
           DEPS: ${{ matrix.deps }}
         run: |
           # shellcheck disable=SC2086 # DEPS is a list of profiles
-          ci/install_deps.sh ${DEPS}
+          ci/install_deps.sh --snapshot ${DEPS}
       - name: Install Intel SDE
         if: matrix.sde
         run: |
@@ -206,7 +206,7 @@ jobs:
   arm64:
     name: ${{ matrix.job }} (arm64)
     runs-on: ubuntu-24.04-arm
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -232,7 +232,7 @@ jobs:
           DEPS: ${{ matrix.deps }}
         run: |
           # shellcheck disable=SC2086 # DEPS is a list of profiles
-          ci/install_deps.sh ${DEPS}
+          ci/install_deps.sh --snapshot ${DEPS}
       - name: Report the processor features
         run: grep -m 1 -i '^features' /proc/cpuinfo || true
       - name: Configure, build and test
@@ -252,7 +252,7 @@ jobs:
   docs:
     name: Documentation
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 20
     steps:
       - name: Install git
@@ -266,7 +266,7 @@ jobs:
       - name: Trust the workspace
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
-        run: ci/install_deps.sh base gcc docs
+        run: ci/install_deps.sh --snapshot base gcc docs
       - name: Generate the HTML documentation
         run: ci/run_job.sh docs
       - name: Keep the documentation
@@ -280,7 +280,7 @@ jobs:
   package:
     name: Package ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -305,7 +305,7 @@ jobs:
           DEPS: ${{ matrix.deps }}
         run: |
           # shellcheck disable=SC2086 # DEPS is a list of profiles
-          ci/install_deps.sh ${DEPS}
+          ci/install_deps.sh --snapshot ${DEPS}
       - name: Build, test, pack and check the package
         env:
           ARCH: ${{ matrix.arch }}
@@ -330,7 +330,7 @@ jobs:
   abi:
     name: ABI ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -357,7 +357,7 @@ jobs:
           DEPS: ${{ matrix.deps }}
         run: |
           # shellcheck disable=SC2086 # DEPS is a list of profiles
-          ci/install_deps.sh ${DEPS}
+          ci/install_deps.sh --snapshot ${DEPS}
       - name: Compare with the latest release, run its consumers
         env:
           ARCH: ${{ matrix.arch }}
@@ -375,7 +375,7 @@ jobs:
     name: Validation report
     needs: [test, arm64, package]
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 10
     steps:
       - name: Install git
@@ -387,7 +387,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the tools
-        run: ci/install_deps.sh base
+        run: ci/install_deps.sh --snapshot base
       - name: Download the evidence of the test runs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -415,7 +415,7 @@ jobs:
     name: Benchmark
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 20
     steps:
       - name: Install git
@@ -429,7 +429,7 @@ jobs:
       - name: Trust the workspace
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
-        run: ci/install_deps.sh base gcc
+        run: ci/install_deps.sh --snapshot base gcc
       - name: Quick benchmark (informational)
         run: ci/run_job.sh bench
 

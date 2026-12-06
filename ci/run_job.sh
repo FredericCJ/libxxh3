@@ -18,7 +18,8 @@
 # collect), even when a test fails. The other jobs are:
 #   style          clang-format, BARR-C:2018 checker and changelog check
 #   tooling        linters and tests of the tooling: shell scripts
-#                  (shellcheck, shfmt), workflows (actionlint, zizmor),
+#                  (shellcheck, shfmt), workflows (actionlint, zizmor
+#                  with its pedantic persona),
 #                  Dockerfile (hadolint), CMake files (gersemi) and
 #                  Python (ruff, mypy --strict, pytest)
 #   dockerfile     BuildKit checks of ci/docker/Dockerfile (needs Docker)
@@ -106,7 +107,7 @@ tooling()
     shfmt --diff ${scripts}
     echo "tooling: workflows"
     actionlint
-    zizmor --quiet .github
+    zizmor --quiet --persona pedantic .github
     echo "tooling: Dockerfile"
     hadolint ci/docker/Dockerfile
     echo "tooling: CMake files"

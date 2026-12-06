@@ -18,6 +18,7 @@ import hashlib
 import os
 import pathlib
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -73,6 +74,34 @@ def test_install_deps_rejects_an_unknown_profile() -> None:
     done = run(["sh", "ci/install_deps.sh", "no-such-profile"])
     assert done.returncode == USAGE_ERROR
     assert "unknown profile 'no-such-profile'" in done.stderr
+
+
+def test_the_apt_snapshot_names_one_snapshot() -> None:
+    text = (ROOT / "ci" / "apt-snapshot.txt").read_text(encoding="utf-8")
+    lines = [
+        line for line in text.splitlines() if line and not line.startswith("#")
+    ]
+    assert len(lines) == 1
+    assert re.fullmatch(r"\d{8}T\d{6}Z", lines[0])
+
+
+@pytest.mark.parametrize("content", ["", "# only a comment\n", "latest\n"])
+def test_install_deps_rejects_a_malformed_snapshot(
+    tmp_path: pathlib.Path, content: str
+) -> None:
+    ci = tmp_path / "ci"
+    ci.mkdir()
+    shutil.copy(ROOT / "ci" / "install_deps.sh", ci)
+    (ci / "apt-snapshot.txt").write_text(content, encoding="utf-8")
+    done = run(["sh", str(ci / "install_deps.sh"), "--snapshot", "base"])
+    assert done.returncode == 1
+    assert "names no snapshot" in done.stderr
+
+
+def test_install_deps_needs_a_profile_after_the_snapshot_option() -> None:
+    done = run(["sh", "ci/install_deps.sh", "--snapshot"])
+    assert done.returncode == USAGE_ERROR
+    assert "usage: install_deps.sh [--snapshot]" in done.stderr
 
 
 def abi_repo(path: pathlib.Path, version: str) -> Repo:

@@ -17,19 +17,24 @@
 # dockerfile, lint, the x86-64 and RV64 packages and ABI checks, and every
 # workflow that an x86-64 host can run. The dockerfile job runs on the host, which has Docker.
 #
-# The image is built from ci/docker/Dockerfile when it is missing. The
-# sources are mounted read-only; build trees go to BUILD_DIR (default:
-# build/ in the repository). In a git worktree, the repository's common
-# git directory is also mounted, read-only, at its own path.
+# The image is built from ci/docker/Dockerfile when it is missing. Its
+# default name, libxxh3-ci:HASH, derives from the files it is built from
+# (the Dockerfile, ci/apt-snapshot.txt and the scripts it runs), so that a
+# change to one of them builds a new image. The sources are mounted
+# read-only; build trees go to BUILD_DIR (default: build/ in the
+# repository). In a git worktree, the repository's common git directory
+# is also mounted, read-only, at its own path.
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-image="libxxh3-ci"
+inputs="$(cd "${root}/ci" && cat docker/Dockerfile apt-snapshot.txt \
+    install_deps.sh install_sde.sh | sha256sum)"
+image="libxxh3-ci:$(printf '%.12s' "${inputs}")"
 build="${root}/build"
 
 usage()
 {
-    sed -n '/^# Usage:/,/^# build\/ in/p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '/^# Usage:/,/^# is also mounted/p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 

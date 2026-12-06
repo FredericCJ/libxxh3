@@ -9,7 +9,7 @@ xxHash:
 | Testing and build | `.github/workflows/ci.yml` | Push to `main` or `release/**`, pull request, manual, and called by the release |
 | Documentation | `ci.yml` job `docs` (gate), then `.github/workflows/docs.yml` (publication) | `docs.yml` runs after a successful CI run on a push to `main`, or manually |
 | Release | `.github/workflows/release.yml` | Push of a version tag `vX.Y.Z` or `vX.Y.Z-rc.N` |
-| Upstream oracle | `.github/workflows/upstream.yml` | Every Monday, or manually; it does not gate changes |
+| Upstream | `.github/workflows/upstream.yml` | Every Monday, or manually; it does not gate changes |
 
 ## Principles
 
@@ -19,6 +19,10 @@ xxHash:
   exactly the packages the job needs. `ci/run_local.sh` runs the same script in the
   development image, built from `ci/docker/Dockerfile`, so a job that passes
   locally passes in CI.
+- **Pinned inputs.** The image is pinned by digest, and the packages come
+  from a fixed snapshot of the Ubuntu archive, so a job installs the same
+  tools whenever it runs. A weekly lane runs on the rolling inputs instead.
+  See [reproducible builds](reproducibility.md).
 - **The build is described once.** Every configuration is a CMake preset, and
   each job runs a workflow preset (`cmake --workflow --preset ci-NAME`) that
   configures, builds and tests.
@@ -84,7 +88,7 @@ i686, s390x, AArch64 and RV64 as well as on x86-64.
 | Files | Checks | Configuration |
 | --- | --- | --- |
 | Shell scripts, found by their `#!` line | shellcheck, which takes the dialect from that line; shfmt | `.editorconfig` (POSIX sh, 4 spaces, operators first) |
-| Workflows | actionlint, which also runs shellcheck on every `run:` script; zizmor, with its online audits when a token is available | Inline `zizmor: ignore` comments, each with its reason |
+| Workflows | actionlint, which also runs shellcheck on every `run:` script; zizmor with its pedantic persona, and its online audits when a token is available | Inline `zizmor: ignore` comments, each with its reason |
 | `ci/docker/Dockerfile` | hadolint; BuildKit checks in the Dockerfile job | |
 | CMake files | gersemi | `.gersemirc` |
 | `tools/*.py` | ruff (PEP 8, PEP 257, bugbear, the bandit rules for subprocess, input and temporary files, pylint, mccabe complexity at most 10), `ruff format`, `mypy --strict` and pytest | `tools/pyproject.toml` |
@@ -108,7 +112,7 @@ deleted, and that a build with nothing to do does nothing. Its tests use
 temporary repositories, throwaway SSH keys, and fake `gh` and `curl`
 commands. They never use the network or the user's git configuration.
 
-Two zizmor findings are accepted:
+Three zizmor findings are accepted:
 
 - `dangerous-triggers` on the `workflow_run` trigger of `docs.yml`. The job
   publishes only after a successful CI run of a push to `main` in this
@@ -116,9 +120,8 @@ Two zizmor findings are accepted:
 - `self-repository` on the CI call in `release.yml`. A local reusable
   workflow is read from the commit that triggered the run, which is what the
   `$/` form also does. actionlint does not support that form yet.
-
-The container images are not yet pinned by digest. That comes with
-reproducible builds, together with zizmor's pedantic persona.
+- `unpinned-images` on the rolling lane of `upstream.yml`, which follows the
+  `ubuntu:26.04` tag on purpose.
 
 ### Gate tests
 
@@ -171,6 +174,12 @@ does not block anything, but it is investigated: either upstream changed a
 hash value, which the specification forbids and which is reported upstream,
 or it changed an interface that the tests use. The pin in
 `cmake/Xxh3Oracle.cmake` moves only through a reviewed change.
+
+The same workflow runs the static analysis, the GCC and Clang release builds
+and the documentation on the rolling inputs: the `ubuntu:26.04` tag and the
+live Ubuntu archive, instead of the pinned digest and snapshot. It shows
+whether the next refresh of the pins will pass (see
+[reproducible builds](reproducibility.md)).
 
 ## Documentation workflow
 
@@ -236,5 +245,8 @@ gh attestation verify libxxh3-X.Y.Z-linux-x86_64.tar.gz --repo FredericCJ/libxxh
 - **Toolchains.** They come from the Ubuntu 26.04 archive: GCC 15 and 16 cross
   compilers, Clang 21, QEMU 10, Doxygen and cppcheck. Intel SDE is downloaded
   by `ci/install_sde.sh`, which checks its SHA-256 sum.
+- **Image and packages.** The image digest and the archive snapshot are
+  refreshed together, at least every month: see
+  [reproducible builds](reproducibility.md).
 - **Runtime.** A complete CI run takes about 30 jobs. They run in parallel on
   standard GitHub-hosted runners, which are free for public repositories.

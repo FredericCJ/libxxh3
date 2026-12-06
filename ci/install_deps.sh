@@ -10,7 +10,15 @@
 # The same profiles are used by the GitHub Actions jobs and by the local
 # development image (ci/docker/Dockerfile), so both see identical tools.
 #
-# Usage: ci/install_deps.sh <profile> [<profile> ...]
+# Usage: ci/install_deps.sh [--snapshot] <profile> [<profile> ...]
+#
+# With --snapshot, every package comes from the Ubuntu archive as it was
+# at the time that ci/apt-snapshot.txt names (snapshot.ubuntu.com): those
+# of the profiles, and those already installed, which are upgraded or
+# downgraded to their version in the snapshot. A job then installs the
+# same packages whenever it runs. The CI jobs and the development image use
+# it; the rolling lane of .github/workflows/upstream.yml does not. It
+# rewrites the APT configuration of the system: use it in a container.
 #
 # Profiles:
 #   base       git, CMake, Ninja, Python, pkg-config and archive tools
@@ -98,10 +106,24 @@ qemu-user"
     esac
 }
 
-if [ "$#" -eq 0 ]; then
-    echo "usage: install_deps.sh <profile> [<profile> ...]" >&2
+usage()
+{
+    echo "usage: install_deps.sh [--snapshot] <profile> [<profile> ...]" >&2
     exit 2
+}
+
+snapshot=""
+if [ "${1:-}" = "--snapshot" ]; then
+    snapshot="$(grep -v -e '^#' -e '^$' "$(dirname "$0")/apt-snapshot.txt" \
+        || true)"
+    if ! printf '%s\n' "${snapshot}" | grep -qx '[0-9]\{8\}T[0-9]\{6\}Z'; then
+        echo "install_deps.sh: ci/apt-snapshot.txt names no snapshot" \
+            "(expected YYYYMMDDTHHMMSSZ)" >&2
+        exit 1
+    fi
+    shift
 fi
+[ "$#" -gt 0 ] || usage
 
 for profile in "$@"; do
     add_profile "${profile}"
@@ -114,9 +136,33 @@ else
 fi
 
 export DEBIAN_FRONTEND=noninteractive
+if [ -n "${snapshot}" ]; then
+    # snapshot.ubuntu.com answers HTTPS only, so the CA certificates come
+    # first, from the archive that the image names (its InRelease files are
+    # signed either way).
+    if ! dpkg-query -W -f '${Status}' ca-certificates 2>/dev/null \
+        | grep -q 'install ok installed'; then
+        ${sudo_cmd} apt-get update -q
+        ${sudo_cmd} apt-get install -q -y --no-install-recommends \
+            ca-certificates
+    fi
+    printf 'APT::Snapshot "%s";\n' "${snapshot}" \
+        | ${sudo_cmd} tee /etc/apt/apt.conf.d/50libxxh3-snapshot >/dev/null
+    # A priority above 1000 makes the snapshot's version the candidate even
+    # when a newer one is installed. The installed packages have no origin,
+    # so they keep the default priority.
+    printf 'Package: *\nPin: release o=Ubuntu\nPin-Priority: 1001\n' \
+        | ${sudo_cmd} tee /etc/apt/preferences.d/libxxh3-snapshot >/dev/null
+    echo "install_deps.sh: Ubuntu archive snapshot ${snapshot}"
+fi
 ${sudo_cmd} apt-get update -q
+if [ -n "${snapshot}" ]; then
+    ${sudo_cmd} apt-get dist-upgrade -q -y --no-install-recommends \
+        --allow-downgrades
+fi
 # shellcheck disable=SC2086 # word splitting of the package list is intended
-${sudo_cmd} apt-get install -q -y --no-install-recommends ${packages}
+${sudo_cmd} apt-get install -q -y --no-install-recommends --allow-downgrades \
+    ${packages}
 
 # Expose the versioned LLVM tools under their plain names.
 for tool in clang clang++ clang-format clang-tidy run-clang-tidy ld.lld \

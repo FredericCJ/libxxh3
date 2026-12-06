@@ -47,7 +47,8 @@ both canonical forms and checks them against known values.
 - [Validation](validation.md): what is tested, and on which processors.
 - [Compatibility](compatibility.md): what each version promises, and how
   CI checks it against the latest release.
-- [CI/CD](ci_cd.md), [branching and releases](branching_and_release.md) and
+- [CI/CD](ci_cd.md), [reproducible builds](reproducibility.md),
+  [branching and releases](branching_and_release.md) and
   [local testing](local_testing.md).
 - [Abbreviations](abbreviations.md).
 - [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and

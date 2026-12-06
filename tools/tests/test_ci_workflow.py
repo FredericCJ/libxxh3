@@ -9,7 +9,9 @@
 The required status check of the repository is the "CI result" job of
 ci.yml. These tests pin down what it means: it waits for every gating
 job, it runs even when one of them fails, and it rejects every outcome
-other than success. They also check repository-wide workflow rules.
+other than success. They also check repository-wide workflow rules,
+among them the pinned inputs of the jobs: the container image, by digest,
+and the Ubuntu archive snapshot.
 """
 
 import pathlib
@@ -29,6 +31,11 @@ NON_GATING = {
     "bench": "runs on main only and measures, it does not verify",
 }
 PINNED_ACTION = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+DOCKERFILE = ROOT / "ci" / "docker" / "Dockerfile"
+PINNED_IMAGE = re.compile(r"^(?P<tag>[\w.-]+:[\w.-]+)@sha256:[0-9a-f]{64}$")
+INSTALL_DEPS = re.compile(r"ci/install_deps\.sh(?P<options>(?: --[\w-]+)*)")
+# Jobs that follow the rolling inputs on purpose: (workflow, job).
+ROLLING = {("upstream.yml", "rolling")}
 
 
 def load(path: pathlib.Path) -> dict[str, Any]:
@@ -139,3 +146,54 @@ def test_checkouts_do_not_keep_credentials(path: pathlib.Path) -> None:
             if str(step.get("uses", "")).startswith("actions/checkout@"):
                 options = step.get("with", {})
                 assert options.get("persist-credentials") is False, name
+
+
+def pinned_image() -> str:
+    """Return the image that the development image is built from."""
+    lines = DOCKERFILE.read_text(encoding="utf-8").splitlines()
+    images = [line.split()[1] for line in lines if line.startswith("FROM ")]
+    assert len(images) == 1
+    assert PINNED_IMAGE.match(images[0])
+    return images[0]
+
+
+def job_scripts(job: dict[str, Any]) -> list[str]:
+    return [str(step["run"]) for step in job.get("steps", []) if "run" in step]
+
+
+def test_the_development_image_installs_from_the_snapshot() -> None:
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    assert INSTALL_DEPS.findall(text) == [" --snapshot"]
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
+def test_containers_use_the_pinned_image(path: pathlib.Path) -> None:
+    image = pinned_image()
+    match = PINNED_IMAGE.match(image)
+    assert match is not None
+    for name, job in jobs(path).items():
+        if "container" not in job:
+            continue
+        container = job["container"]
+        if isinstance(container, dict):
+            container = container["image"]
+        if (path.name, name) in ROLLING:
+            assert container == match.group("tag"), name
+        else:
+            assert container == image, name
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
+def test_packages_come_from_the_snapshot(path: pathlib.Path) -> None:
+    for name, job in jobs(path).items():
+        rolling = (path.name, name) in ROLLING
+        for script in job_scripts(job):
+            for options in INSTALL_DEPS.findall(script):
+                assert ("--snapshot" in options) != rolling, (name, script)
+
+
+def test_the_rolling_lane_installs_packages() -> None:
+    for workflow, name in ROLLING:
+        job = jobs(ROOT / ".github" / "workflows" / workflow)[name]
+        scripts = job_scripts(job)
+        assert any(INSTALL_DEPS.search(script) for script in scripts)

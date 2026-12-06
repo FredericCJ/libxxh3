@@ -5,12 +5,17 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
-# The reference tests against the dev branch of xxHash, every week and on
-# demand. CI compares libxxh3 with a pinned xxHash release
-# (cmake/Xxh3Oracle.cmake); this lane shows early when upstream changes a
-# result, or an interface that the tests use. It does not gate changes: a
-# failure is investigated, and the pin moves only through a reviewed
-# change. See doc/ci_cd.md.
+# CI against what its pins do not follow yet, every week and on demand:
+# - the reference tests against the dev branch of xxHash. CI compares
+#   libxxh3 with a pinned xxHash release (cmake/Xxh3Oracle.cmake); this
+#   lane shows early when upstream changes a result, or an interface that
+#   the tests use;
+# - some CI jobs on the rolling inputs: the ubuntu:26.04 tag instead of
+#   its pinned digest, and the live Ubuntu archive instead of the snapshot
+#   (ci/apt-snapshot.txt). This lane shows whether the next refresh of the
+#   pins will pass.
+# It does not gate changes: a failure is investigated, and a pin moves only
+# through a reviewed change. See doc/ci_cd.md and doc/reproducibility.md.
 name: Upstream
 
 on:
@@ -29,7 +34,7 @@ jobs:
   reference:
     name: Reference tests against xxHash dev
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
     timeout-minutes: 30
     steps:
       - name: Install git
@@ -43,6 +48,42 @@ jobs:
       - name: Trust the workspace
         run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
       - name: Install the tools
-        run: ci/install_deps.sh base gcc
+        run: ci/install_deps.sh --snapshot base gcc
       - name: Run the reference tests against xxHash dev
         run: ci/run_job.sh upstream-oracle
+
+  rolling:
+    name: ${{ matrix.job }} on the rolling image and archive
+    runs-on: ubuntu-24.04
+    # The tag, not a digest, on purpose: this lane follows it.
+    container: ubuntu:26.04 # zizmor: ignore[unpinned-images]
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: lint, deps: base gcc clang lint aarch64 riscv64 }
+          - { job: gcc-release, deps: base gcc }
+          - { job: clang-release, deps: base clang }
+          - { job: docs, deps: base gcc docs }
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools from the live archive
+        env:
+          DEPS: ${{ matrix.deps }}
+        run: |
+          # shellcheck disable=SC2086 # DEPS is a list of profiles
+          ci/install_deps.sh ${DEPS}
+      - name: Run the job
+        env:
+          JOB: ${{ matrix.job }}
+        run: ci/run_job.sh "${JOB}"

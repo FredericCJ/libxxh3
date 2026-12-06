@@ -16,15 +16,18 @@ ci/run_local.sh abi-x86_64                # compatibility with the last release
 ci/run_local.sh all                       # everything an x86-64 host can run
 ```
 
-The first run builds the image `libxxh3-ci` from `ci/docker/Dockerfile`. The
-image is based on Ubuntu 26.04 and contains:
+The first run builds the image `libxxh3-ci:HASH` from
+`ci/docker/Dockerfile`, where HASH derives from the files it is built from.
+The image has the base image and the Ubuntu package snapshot of CI (see
+[reproducible builds](reproducibility.md)), and contains:
 - the toolchains;
 - the QEMU user-mode emulators;
 - Intel SDE;
 - Doxygen and the analyzers.
 
-To pick up new packages, rebuild it with
-`docker build -t libxxh3-ci -f ci/docker/Dockerfile ci`.
+A change to the Dockerfile, to `ci/apt-snapshot.txt` or to a script that
+the image runs changes HASH, so the next run builds a new image. Remove the
+old ones with `docker image ls libxxh3-ci` and `docker image rm`.
 
 The sources are mounted read-only. Build trees go to `build/` in the
 repository, or to the directory given with `-b`.
