@@ -63,7 +63,10 @@ jobs:
   ci:
     name: CI
     needs: verify
-    uses: ./.github/workflows/ci.yml
+    # A local reusable workflow is read from the commit that triggered this
+    # run. GitHub's "$/" self-repository form is equivalent here, but
+    # actionlint does not support it yet.
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
 
@@ -73,9 +76,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: write # create the release and upload its assets
+      id-token: write # OIDC token for the Sigstore signing certificate
+      attestations: write # store the build provenance attestations
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

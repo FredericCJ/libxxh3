@@ -10,7 +10,10 @@
 name: Docs
 
 on:
-  workflow_run:
+  # A workflow_run workflow runs with this repository's privileges. It is
+  # gated below: only a successful CI run of a push to main in this
+  # repository is published, and no pull request code is checked out.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI]
     types: [completed]
     branches: [main]
@@ -61,8 +64,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      pages: write
-      id-token: write
+      pages: write # deploy the site to GitHub Pages
+      id-token: write # OIDC token that authenticates the Pages deployment
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
