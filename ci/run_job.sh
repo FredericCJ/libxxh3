@@ -136,6 +136,9 @@ package()
     arch="$1"
     rm -f build/packages/libxxh3-*-linux-"${arch}".tar.gz
     cmake --workflow --preset "ci-release-${arch}"
+    # The name, root directory and version fields carry the full version.
+    python3 tools/check_dist.py "$(python3 tools/version_source.py)" \
+        build/packages/libxxh3-*-linux-"${arch}".tar.gz
     rm -rf "build/unpacked-${arch}"
     mkdir -p "build/unpacked-${arch}"
     tar -xzf build/packages/libxxh3-*-linux-"${arch}".tar.gz \
