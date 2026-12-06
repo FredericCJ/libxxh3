@@ -27,6 +27,28 @@ reason, that justifies it.
   function pointers, `restrict`, function-like macros, or `#` and `##`
   operators. No C source uses `goto` or `continue`.
 
+## C++ consumer code
+
+The library has no C++ source. The C++ tests (`test/cxx/`) and example
+(`example/cxx/`) show how a C++17 program uses it, and follow these rules:
+
+- ISO C++17 without extensions, compiled at the standard that each target
+  sets, with the C warnings plus `-Wold-style-cast`, `-Wuseless-cast`,
+  `-Wzero-as-null-pointer-constant` and `-Wextra-semi`, as errors.
+- The layout and the naming rules of the C code (`.clang-format`, the
+  `g_`, `p_` and `b_` prefixes, `_t` types), and a Doxygen comment on every
+  function.
+- clang-tidy adds the `cppcoreguidelines-*`, `modernize-*` and
+  `performance-*` checks for these directories (their `.clang-tidy`). Its
+  advice about C++ style is not applied to the C headers, which C++ code
+  only includes.
+- cppcheck analyses them as C++17, without the MISRA C addon, like the
+  other programs (deviation DEV-07).
+- In the public headers, the C++ view is confined to `#ifdef __cplusplus`
+  blocks: the C++17 check, `<cstdint>`, the two integer typedefs and the
+  `extern "C"` block. `IndentExternBlock: NoIndent` keeps the declarations
+  inside that block at the left margin.
+
 ## Layout
 
 `.clang-format` defines the layout, and clang-format 21 applies it:

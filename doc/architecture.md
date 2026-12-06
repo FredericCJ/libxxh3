@@ -116,6 +116,29 @@ that static analysis can follow every call.
   kernel, so that each kernel runs the golden vectors and the differential
   test.
 
+## Language boundary
+
+The library is C23 and only C23; C++ programs consume it through the same
+headers.
+
+- Each public header opens an `extern "C"` block after its includes and
+  closes it before its include guard ends, so the functions keep their C
+  names and calling convention when a C++ compiler reads the declarations.
+- Before C++17, a public header stops with `#error`. From C++17, it
+  includes `<cstdint>`, and `xxh3_u64_t` and `xxh3_u32_t` name
+  `std::uint64_t` and `std::uint32_t`: C++ has no bit-precise integers. The
+  C view is unchanged (deviation DEV-03 records why the two views have the
+  same ABI, and how the tests show it).
+- The library targets require `c_std_23` publicly and `cxx_std_17` for
+  their consumers. CMake applies a compile feature only to the languages
+  that a consumer has enabled, so a project that enables C++ alone links
+  `libxxh3::xxh3` without a C compiler.
+- There is no C++ wrapper: the types are plain structures and enumerations,
+  so C++ code uses them as they are.
+- `XXH3_BUILD_CXX` (on by default in a top-level build) enables C++ only to
+  build the C++ tests and example; without it, the build needs no C++
+  compiler.
+
 ## Data and errors
 
 - The caller owns all state. A stream (`xxh3_stream_t`) is a complete type, so

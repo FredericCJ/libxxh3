@@ -140,7 +140,7 @@ Related CWE: CWE-119.
 size and signedness.
 
 **Scope.** `xxh3_u64_t` and `xxh3_u32_t` (`unsigned _BitInt(64)` and
-`unsigned _BitInt(32)`), and `xxh3_byte_t` (`unsigned char`), in
+`unsigned _BitInt(32)` in C), and `xxh3_byte_t` (`unsigned char`), in
 `inc/libxxh3/xxh3.h`.
 
 **Reason.**
@@ -160,6 +160,19 @@ size and signedness.
 - `unsigned _BitInt(64)` converts to and from `uint64_t` without loss where
   `uint64_t` exists.
 - The example and the tests use the interface types only.
+
+**C++ view.** C++ has no bit-precise integers, so under `__cplusplus` the
+same typedefs name `std::uint64_t` and `std::uint32_t` from `<cstdint>`, as
+BARR 5.2.a asks. The two views must agree in size, alignment, value range
+and calling convention on every target. The psABIs of the supported targets
+say that they do: they give `unsigned _BitInt(N)`, for N of 32 and 64, the
+layout and the argument passing of the fundamental unsigned type of the same
+width. The C++ ABI test (`test/cxx/abi_main.cpp` with `test/abi_c.c`)
+checks it on every CI target: it compares the size, alignment and member
+offsets of every public type in both views, and calls across the boundary
+in both directions with twelve arguments, high bits set, some on the stack.
+A C++ program that relies on these typedefs therefore has the same ABI as a
+C program. The C view is unchanged.
 
 ## DEV-04: Conversion from `void const *` to `xxh3_byte_t const *`
 

@@ -48,6 +48,13 @@ cmake --workflow --preset ci-gcc-release  # configure, build, test
 cmake --preset dev && cmake --build --preset dev && ctest --preset dev
 ```
 
+The tests and the examples include C++ consumers, so a top-level build
+needs a C++17 compiler as well (G++ 15 or Clang++ 21 in the presets).
+`-DXXH3_BUILD_CXX=OFF` leaves them out, and `ctest -L cxx` runs the C++
+tests.
+`XXH3_CXX_STANDARDS` selects the C++ standards of the header tests; empty,
+it takes those of 17, 20, 23 and 26 that the compiler supports.
+
 Some useful presets:
 
 | Preset | Purpose |

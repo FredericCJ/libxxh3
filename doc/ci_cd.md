@@ -45,9 +45,9 @@ documentation and release pipelines:
 | Tooling | x86-64 | Shell scripts, workflows, Dockerfile, CMake files and Python tools (see "Tooling checks" below) |
 | Dockerfile | x86-64 runner | BuildKit checks of `ci/docker/Dockerfile` (`docker build --check`) |
 | Static analysis | x86-64 | clang-tidy, and cppcheck with the MISRA addon, on x86-64, AArch64 and RV64 builds; the gate tests of the analysis tools (see "Gate tests" below) |
-| `gcc-release`, `clang-release` | x86-64 | Release builds and all tests with each compiler |
-| `limb` | x86-64 | The 32-bit limb multiplication that replaces `unsigned _BitInt(128)` |
-| `scalar-gcc`, `scalar-clang` | x86-64 | SIMD disabled, `-pedantic-errors`: the strictly conforming C23 subset |
+| `gcc-release`, `clang-release` | x86-64 | Release builds and all tests with each compiler, including the C++ consumer tests in C++17 to C++26 |
+| `limb` | x86-64 | The 32-bit limb multiplication that replaces `unsigned _BitInt(128)`; the C++ tests use Clang++ against the GCC library |
+| `scalar-gcc`, `scalar-clang` | x86-64 | SIMD disabled, `-pedantic-errors`: the strictly conforming C23 subset; in `scalar-clang`, the C++ tests use G++ against the Clang library |
 | `asan-gcc`, `asan-clang` | x86-64 | AddressSanitizer and UndefinedBehaviorSanitizer |
 | `valgrind` | x86-64 | Valgrind memcheck on every test |
 | `reference` | x86-64 | Differential test against libxxhash, for each kernel; the committed golden vectors are regenerated and compared |
@@ -61,12 +61,17 @@ documentation and release pipelines:
 | `riscv64-clang`, `riscv64-gcc` | x86-64 | QEMU: without the V extension, then RVV with VLEN 128, 256, 512 and 1024 |
 | arm64 jobs | arm64 | Native AArch64: release builds with both compilers, sanitizers and the differential test |
 | Documentation | x86-64 | Doxygen with warnings as errors, and its gate test; the HTML is kept as an artifact |
-| Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is checked: its name, root directory and version fields (`tools/check_dist.py`), exported symbols, and the example built against the installed CMake package and pkg-config file |
+| Package | x86-64, arm64, x86-64 | Release builds that require every kernel of their architecture (x86-64, AArch64, RV64 cross-compiled). The tests run, then the archive is checked: its name, root directory and version fields (`tools/check_dist.py`), exported symbols, and the C and C++ examples built against the installed CMake package and pkg-config file (natively with G++ and Clang++) |
 | Benchmark | x86-64 | On pushes to `main` only, informational |
 | CI result | x86-64 | Aggregates the required jobs |
 
 Emulated jobs set `XXH3_TEST_REQUIRE_BACKENDS`, so a test fails instead of
 being skipped when the expected kernel does not run.
+
+Every job that builds the tests also builds and runs the C++ consumer tests
+(`cxx.*`, `example.cxx`). The cross-compiled jobs use the C++ compiler of
+their toolchain file, so the C and C++ views of the headers are compared on
+i686, s390x, AArch64 and RV64 as well as on x86-64.
 
 ### Tooling checks
 

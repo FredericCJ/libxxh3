@@ -16,6 +16,7 @@ with results identical to xxHash 0.8.3.
   and the operating system support is chosen at run time.
 - **Safe interface.** Every function validates its arguments and returns a
   status code. The library allocates nothing and has no mutable global state.
+- **C and C++.** The headers serve C23 and C++17 or later.
 - **Standards.** The code follows MISRA C:2025, BARR-C:2018 and SEI CERT C,
   with recorded deviations.
 - **Tested.** CI runs the tests on every kernel, on real hardware or under
@@ -99,6 +100,29 @@ The interface has three headers, and the version header that
 [`example/example_main.c`](example/example_main.c) is a complete program. The
 [API documentation](https://fredericcj.github.io/libxxh3/) describes every
 function.
+
+### From C++
+
+The same headers serve C++17 and later. Their declarations have C linkage,
+and C++ sees `xxh3_u64_t` and `xxh3_u32_t` as `std::uint64_t` and
+`std::uint32_t`, which have the same size, alignment and calling convention
+as the `unsigned _BitInt` types that C sees. The library itself stays C: a C
+compiler builds it, and a C++ program links it.
+
+```cmake
+project(app LANGUAGES CXX)          # no C compiler needed
+find_package(libxxh3 1 REQUIRED)    # requires C++17 or later
+target_link_libraries(app PRIVATE libxxh3::xxh3)
+```
+
+With pkg-config:
+`c++ -std=c++17 app.cpp $(pkg-config --cflags --libs libxxh3)`.
+
+[`example/cxx/example_main.cpp`](example/cxx/example_main.cpp) is a complete
+C++ program. Before C++17, the headers stop the build with an error. CI
+compiles each header as C23 and as C++17, 20, 23 and 26, and checks that
+both views have the same layouts and pass values the same way on every
+target.
 
 ## Documentation
 
