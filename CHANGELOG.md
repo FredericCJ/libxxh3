@@ -62,6 +62,10 @@ shared library together with the layout of the public types, among them
   CI built and tested, and the archives that the releases published,
   after checking their digests and attestations; it no longer rebuilds
   it.
+- An integration guide, `doc/integration_guide.md`, explains how to get,
+  verify and link the library from C and C++, choose a variant, check
+  statuses, use streams safely with threads and borrowed secrets, store
+  hashes in canonical form, check versions, and stay compatible.
 - The API reference groups the functions by task: one-shot hashing,
   canonical forms, streaming, backends, status and version. A page states
   the contract that every function follows, and the groups show code from

@@ -141,6 +141,7 @@ target.
 
 ## Documentation
 
+- [Integration guide](doc/integration_guide.md), for C and C++ programs
 - [Architecture](doc/architecture.md) and [validation](doc/validation.md)
 - [Coding standard](doc/coding_standard.md), with the
   [MISRA C:2025 enforcement plan](doc/compliance/misra_c2025.md),

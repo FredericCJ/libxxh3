@@ -43,6 +43,8 @@ both canonical forms and checks them against known values.
 
 ## Documentation
 
+- [Integration guide](integration_guide.md): get, verify and link the
+  library, and use it correctly from C and C++.
 - [Architecture](architecture.md): modules, call path and kernel selection.
 - [Coding standard](coding_standard.md): rules, tools and checks.
 - [MISRA C:2025 enforcement plan](compliance/misra_c2025.md),
