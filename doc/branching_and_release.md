@@ -35,7 +35,8 @@ author, then signs the resulting commit.
 ## Commits
 
 Every commit follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
-and carries an SSH signature by a key listed in `.github/allowed_signers`.
+and carries an SSH signature by a key listed in `.github/allowed_signers`
+and not in `.github/revoked_signers` (see [signing keys](signing_keys.md)).
 
 ```
 <type>(<scope>): <summary in the imperative, at most 72 characters, no period>
@@ -123,7 +124,8 @@ release is published.
 ## Tags
 
 - A release is tagged `vX.Y.Z`; a release candidate is tagged `vX.Y.Z-rc.N`.
-- Tags are annotated and SSH-signed. The tag message is the changelog section.
+- Tags are annotated and SSH-signed by a key of `.github/release_signers`.
+  The tag message is the changelog section.
 - Tags are never moved or deleted. A faulty release is superseded by a new
   version.
 - Repository rulesets protect `v*` tags: only repository administrators can

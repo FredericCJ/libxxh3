@@ -16,8 +16,9 @@ TAG must:
 2. be the version that cmake/Xxh3Version.cmake declares, pre-release
    included;
 3. have a section in CHANGELOG.md, which must pass tools/check_changelog.py;
-4. be an annotated tag whose signature, and that of its commit, verify
-   against .github/allowed_signers;
+4. be an annotated tag signed by a key of .github/release_signers, on a
+   commit signed by a key of .github/allowed_signers, neither key being
+   in .github/revoked_signers (see tools/signers.py);
 5. point to a commit of main, or of release/X.Y for version X.Y.Z.
 
 The release workflow runs this script before it builds anything. When the
@@ -33,11 +34,11 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_changelog
+import signers
 import version_source
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHANGELOG = ROOT / "CHANGELOG.md"
-SIGNERS = ROOT / ".github" / "allowed_signers"
 # The program name and TAG.
 ARGUMENT_COUNT = 2
 
@@ -58,7 +59,7 @@ def usage() -> str:
 def git(*arguments: str) -> tuple[int, str]:
     """Run git in the repository; return its exit status and output."""
     result = subprocess.run(
-        ["git", "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}", *arguments],
+        ["git", *arguments],
         cwd=ROOT,
         check=False,
         capture_output=True,
@@ -86,17 +87,14 @@ def signature_problems(tag: str) -> list[str]:
     if status != 0 or output.strip() != "tag":
         problems.append(f"{tag} is not an annotated tag")
     else:
-        status, output = git("verify-tag", tag)
-        if status != 0:
-            problems.append(
-                f"the signature of {tag} does not verify:\n{output.strip()}"
-            )
-    status, output = git("verify-commit", f"{tag}^{{commit}}")
-    if status != 0:
-        problems.append(
-            f"the signature of the commit of {tag} does not "
-            f"verify:\n{output.strip()}"
-        )
+        problem = signers.verify("tag", tag, signers.RELEASE, signers.REVOKED)
+        if problem:
+            problems.append(problem)
+    problem = signers.verify(
+        "commit", f"{tag}^{{commit}}", signers.ALLOWED, signers.REVOKED
+    )
+    if problem:
+        problems.append(problem)
     return problems
 
 

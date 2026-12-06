@@ -17,9 +17,23 @@ import pathlib
 
 import pytest
 
-from tests.support import Key, Repo, create_project, lines, version_source
+from tests.support import (
+    Key,
+    Repo,
+    create_project,
+    lines,
+    signer_line,
+    version_source,
+)
 
 USAGE = "Usage: tools/check_release.py TAG\n"
+TAG_NOT_VERIFIED = (
+    "the signature of {} does not verify against .github/release_signers:"
+)
+COMMIT_NOT_VERIFIED = (
+    "the signature of {}^{{commit}} does not verify against "
+    ".github/allowed_signers:"
+)
 
 
 def release(
@@ -231,9 +245,7 @@ def test_unsigned_tag(project: Repo, maintainer: Key) -> None:
     project.git("update-ref", "refs/remotes/origin/main", "HEAD")
     status, stdout, stderr = run(project, "v1.0.0")
     assert (status, stdout) == (1, "")
-    assert (
-        stderr[0] == "check_release: the signature of v1.0.0 does not verify:"
-    )
+    assert stderr[0] == f"check_release: {TAG_NOT_VERIFIED.format('v1.0.0')}"
     assert len(stderr) > 1
 
 
@@ -245,10 +257,8 @@ def test_tag_signed_by_an_unknown_key(
     project.git("update-ref", "refs/remotes/origin/main", "HEAD")
     status, stdout, stderr = run(project, "v1.0.0")
     assert (status, stdout) == (1, "")
-    assert (
-        stderr[0] == "check_release: the signature of v1.0.0 does not verify:"
-    )
-    assert not any("of the commit" in line for line in stderr)
+    assert stderr[0] == f"check_release: {TAG_NOT_VERIFIED.format('v1.0.0')}"
+    assert not any("v1.0.0^{commit}" in line for line in stderr)
 
 
 def test_unsigned_commit(project: Repo, maintainer: Key) -> None:
@@ -257,9 +267,10 @@ def test_unsigned_commit(project: Repo, maintainer: Key) -> None:
     project.git("update-ref", "refs/remotes/origin/main", "HEAD")
     status, stdout, stderr = run(project, "v1.0.0")
     assert (status, stdout) == (1, "")
-    assert stderr[0] == (
-        "check_release: the signature of the commit of v1.0.0 does not verify:"
-    )
+    assert stderr == [
+        f"check_release: {COMMIT_NOT_VERIFIED.format('v1.0.0')}",
+        "it has none",
+    ]
 
 
 def test_commit_must_be_on_main_or_its_release_branch(
@@ -293,9 +304,7 @@ def test_unknown_tag(project: Repo) -> None:
     status, stdout, stderr = run(project, "v1.0.0")
     assert (status, stdout) == (1, "")
     assert stderr[0] == "check_release: v1.0.0 is not an annotated tag"
-    assert (
-        "check_release: the signature of the commit of v1.0.0 does not verify:"
-    ) in stderr
+    assert (f"check_release: {COMMIT_NOT_VERIFIED.format('v1.0.0')}") in stderr
     assert stderr[-1] == (
         "check_release: the commit of v1.0.0 is on neither origin/main nor "
         "origin/release/1.0"
@@ -311,13 +320,11 @@ def test_every_problem_is_reported(
     output = tmp_path / "github_output"
     status, stdout, stderr = run(project, "v2.0.0", output=output)
     assert (status, stdout) == (1, "")
-    assert stderr[:3] == [
+    assert stderr[:4] == [
         "check_release: CHANGELOG.md: 2.0.0 is not the latest release section",
         "check_release: v2.0.0 is not an annotated tag",
-        (
-            "check_release: the signature of the commit of v2.0.0 does not "
-            "verify:"
-        ),
+        f"check_release: {COMMIT_NOT_VERIFIED.format('v2.0.0')}",
+        "it has none",
     ]
     assert stderr[-1] == (
         "check_release: the commit of v2.0.0 is on neither origin/main nor "
@@ -334,3 +341,43 @@ def test_runs_in_its_own_repository(
     elsewhere.mkdir()
     result = project.tool("check_release.py", "v1.0.0", cwd=elsewhere)
     assert result.returncode == 0
+
+
+# Release signers and revocation.
+
+
+def test_tag_needs_a_release_signer(
+    project: Repo, maintainer: Key, successor: Key
+) -> None:
+    """A key that may sign commits may not sign releases by that alone."""
+    project.write(
+        ".github/allowed_signers",
+        maintainer.allowed_signer + signer_line(successor),
+    )
+    project.commit("ci: trust the successor for commits", key=maintainer)
+    project.commit("chore(release): 1.0.0", key=successor)
+    project.tag("v1.0.0", "libxxh3 1.0.0", key=successor)
+    project.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    status, stdout, stderr = run(project, "v1.0.0")
+    assert (status, stdout) == (1, "")
+    assert stderr[0] == (f"check_release: {TAG_NOT_VERIFIED.format('v1.0.0')}")
+    assert not any("v1.0.0^{commit}" in line for line in stderr)
+
+
+def test_revoked_key(project: Repo, maintainer: Key) -> None:
+    release(project, maintainer)
+    project.write(".github/revoked_signers", maintainer.public + "\n")
+    status, stdout, stderr = run(project, "v1.0.0")
+    assert (status, stdout) == (1, "")
+    assert f"check_release: {TAG_NOT_VERIFIED.format('v1.0.0')}" in stderr
+    assert f"check_release: {COMMIT_NOT_VERIFIED.format('v1.0.0')}" in stderr
+
+
+def test_revocation_list_must_exist(project: Repo, maintainer: Key) -> None:
+    release(project, maintainer)
+    (project.path / ".github" / "revoked_signers").unlink()
+    missing = (
+        "check_release: .github/revoked_signers is missing; without it git "
+        "accepts revoked keys"
+    )
+    assert run(project, "v1.0.0") == (1, "", [missing, missing])

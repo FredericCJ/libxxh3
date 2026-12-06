@@ -83,9 +83,11 @@ pointer".
 - Pull requests are merged by fast-forward, to keep the history linear and
   the signatures intact. The maintainer may ask you to rebase on `main`.
 
-Commit signatures are verified against `.github/allowed_signers`. A maintainer
-adds a new contributor's public signing key to that file when merging their
-first pull request.
+Commit signatures are verified against `.github/allowed_signers`, and the keys
+of `.github/revoked_signers` are refused. A maintainer adds a new
+contributor's public signing key when merging their first pull request;
+[signing keys](doc/signing_keys.md) explains how keys are added, rotated and
+revoked.
 
 ## License
 

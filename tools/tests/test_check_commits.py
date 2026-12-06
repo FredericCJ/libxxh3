@@ -15,7 +15,14 @@ import pathlib
 import pytest
 
 import check_commits
-from tests.support import INITIAL_MESSAGE, Key, Repo, lines
+from tests.support import (
+    INITIAL_MESSAGE,
+    REVOKED_SIGNERS,
+    Key,
+    Repo,
+    lines,
+    signer_line,
+)
 
 TYPES = (
     "build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test"
@@ -328,6 +335,7 @@ def test_runs_git_in_its_own_repository(
 @pytest.fixture
 def signed_repo(repo: Repo, maintainer: Key) -> Repo:
     repo.write(".github/allowed_signers", maintainer.allowed_signer)
+    repo.write(".github/revoked_signers", REVOKED_SIGNERS)
     repo.commit("ci: trust the maintainer", key=maintainer)
     return repo
 
@@ -383,3 +391,68 @@ def test_signatures_not_checked_without_option(signed_repo: Repo) -> None:
     signed_repo.commit("feat: unsigned")
     result = signed_repo.tool("check_commits.py", "HEAD~1..")
     assert result.returncode == 0
+
+
+def test_revoked_key_fails(signed_repo: Repo, maintainer: Key) -> None:
+    """Revocation refuses every signature of the key, old ones included."""
+    signed = signed_repo.commit("feat: signed", key=maintainer)
+    signed_repo.write(".github/revoked_signers", maintainer.public + "\n")
+    result = signed_repo.tool("check_commits.py", "--signatures", "HEAD~1..")
+    assert result.returncode == 1
+    assert lines(result.stderr) == [
+        "check_commits: 1 commits in HEAD~1..",
+        f"check_commits: {signed[:12]}: {NO_SIGNATURE}",
+    ]
+
+
+def test_revocation_list_must_exist(
+    signed_repo: Repo, maintainer: Key
+) -> None:
+    signed_repo.commit("feat: signed", key=maintainer)
+    (signed_repo.path / ".github" / "revoked_signers").unlink()
+    result = signed_repo.tool("check_commits.py", "--signatures", "HEAD~1..")
+    assert (result.returncode, result.stdout) == (1, "")
+    assert lines(result.stderr) == [
+        (
+            "check_commits: .github/revoked_signers is missing; git would "
+            "accept revoked keys"
+        )
+    ]
+    assert signed_repo.tool("check_commits.py", "HEAD~1..").returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("signer", "date", "valid"),
+    [
+        ("maintainer", "2026-03-01T00:00:00Z", True),
+        ("maintainer", "2026-09-01T00:00:00Z", False),
+        ("successor", "2026-09-01T00:00:00Z", True),
+        ("successor", "2026-03-01T00:00:00Z", False),
+    ],
+)
+def test_key_rotation_follows_the_validity_dates(  # noqa: PLR0913
+    signed_repo: Repo,
+    maintainer: Key,
+    successor: Key,
+    signer: str,
+    date: str,
+    *,
+    valid: bool,
+) -> None:
+    """The maintainer's key retires on 2026-06-01; its successor starts."""
+    signed_repo.write(
+        ".github/allowed_signers",
+        signer_line(maintainer, valid_before="20260601Z")
+        + signer_line(successor, valid_after="20260601Z"),
+    )
+    signed_repo.commit("ci: rotate the key", key=maintainer, date=date)
+    key = maintainer if signer == "maintainer" else successor
+    commit = signed_repo.commit("feat: signed", key=key, date=date)
+    result = signed_repo.tool("check_commits.py", "--signatures", "HEAD~1..")
+    problems = (
+        [] if valid else [f"check_commits: {commit[:12]}: {NO_SIGNATURE}"]
+    )
+    assert lines(result.stderr) == [
+        "check_commits: 1 commits in HEAD~1..",
+        *problems,
+    ]

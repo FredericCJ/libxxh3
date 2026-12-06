@@ -202,8 +202,10 @@ tag starts `release.yml`:
    - be `v` followed by a version that the version source accepts;
    - be the version of `cmake/Xxh3Version.cmake`, pre-release included;
    - have a changelog section;
-   - carry a valid signature, and point to a commit with a valid signature,
-     both by a key of `.github/allowed_signers`;
+   - carry a valid signature by a key of `.github/release_signers`, and
+     point to a commit with a valid signature by a key of
+     `.github/allowed_signers`, neither key being revoked
+     (see [signing keys](signing_keys.md));
    - point to a commit of `main` or of `release/X.Y`.
 2. **CI**: the whole CI workflow runs on the tagged commit.
 3. **Publish** (needs both). `tools/check_dist.py --release` must find the

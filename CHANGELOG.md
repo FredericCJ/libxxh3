@@ -41,6 +41,10 @@ shared library together with the layout of the public types, among them
 
 ### Changed
 
+- Release tags are signed by the keys of `.github/release_signers`, which
+  may differ from the keys that sign commits, and no key of
+  `.github/revoked_signers` is accepted. `SECURITY.md` shows how to verify a
+  tag, and `doc/signing_keys.md` how keys are rotated and revoked.
 - The version macros moved to `libxxh3/xxh3_version.h`, a header that the
   build generates from the version source and installs with the others.
   `libxxh3/xxh3.h` includes it, so existing code compiles unchanged.

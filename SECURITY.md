@@ -45,7 +45,16 @@ inputs.
 
 ## Verifying releases
 
-Release tags and commits are SSH-signed with the keys in
-`.github/allowed_signers`. Release archives come with `SHA256SUMS` and GitHub
-build-provenance attestations. Verify them with
+Every release tag is signed by a key of `.github/release_signers`, on a
+commit signed by a key of `.github/allowed_signers`, and no key of
+`.github/revoked_signers` is accepted (see
+[signing keys](doc/signing_keys.md)). In a clone of the repository:
+
+```sh
+git -c gpg.ssh.allowedSignersFile=.github/release_signers \
+    -c gpg.ssh.revocationFile=.github/revoked_signers verify-tag v1.1.0
+```
+
+Release archives come with `SHA256SUMS` and GitHub build-provenance
+attestations. Verify them with
 `gh attestation verify <archive> --repo FredericCJ/libxxh3`.

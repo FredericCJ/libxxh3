@@ -48,7 +48,8 @@ both canonical forms and checks them against known values.
 - [Compatibility](compatibility.md): what each version promises, and how
   CI checks it against the latest release.
 - [CI/CD](ci_cd.md), [reproducible builds](reproducibility.md),
-  [branching and releases](branching_and_release.md) and
+  [branching and releases](branching_and_release.md),
+  [signing keys](signing_keys.md) and
   [local testing](local_testing.md).
 - [Abbreviations](abbreviations.md).
 - [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and

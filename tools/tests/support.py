@@ -14,6 +14,7 @@ and the git hooks.
 """
 
 import dataclasses
+import os
 import pathlib
 import shutil
 import stat
@@ -188,12 +189,21 @@ class Repo:
         """Wrap the repository at path."""
         self.path = path
 
-    def git(self, *arguments: str, stdin: str | None = None) -> str:
-        """Run git in the repository; return its standard output."""
+    def git(
+        self,
+        *arguments: str,
+        stdin: str | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> str:
+        """Run git in the repository; return its standard output.
+
+        env adds variables to the environment.
+        """
         result = subprocess.run(
             ["git", *arguments],
             cwd=self.path,
             input=stdin,
+            env=None if env is None else {**os.environ, **env},
             check=True,
             capture_output=True,
             text=True,
@@ -217,12 +227,22 @@ class Repo:
         *,
         key: Key | None = None,
         stage: bool = True,
+        date: str | None = None,
     ) -> str:
-        """Commit every change, signed with key if given; return the id."""
+        """Commit every change, signed with key if given; return the id.
+
+        date, such as 2026-03-01T00:00:00Z, is the author and committer
+        date, which git compares with the validity dates of the key.
+        """
         if stage:
             self.git("add", "--all")
         options = key.git_options() if key is not None else []
         sign = "--gpg-sign" if key is not None else "--no-gpg-sign"
+        dates = (
+            None
+            if date is None
+            else {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
+        )
         self.git(
             *options,
             "commit",
@@ -231,6 +251,7 @@ class Repo:
             sign,
             "--file=-",
             stdin=message,
+            env=dates,
         )
         return self.git("rev-parse", "HEAD").strip()
 
@@ -307,7 +328,8 @@ def create_project(
 ) -> Repo:
     """A repository with a version source, a changelog and a trusted key.
 
-    git signs with key by default in this repository, as tools/release.py
+    key may sign commits and release tags, and no key is revoked. git
+    signs with key by default in this repository, as tools/release.py
     expects of the maintainer's clone. The version source declares the
     version of the first release, or 0.0.0.
     """
@@ -318,6 +340,8 @@ def create_project(
             "cmake/Xxh3Version.cmake": version_source(version),
             "CHANGELOG.md": changelog(releases, unreleased),
             ".github/allowed_signers": key.allowed_signer,
+            ".github/release_signers": key.allowed_signer,
+            ".github/revoked_signers": REVOKED_SIGNERS,
         },
     )
     repo.git("config", "--local", "gpg.format", "ssh")
@@ -339,3 +363,21 @@ def install_hooks(repo: Repo) -> None:
 def lines(text: str) -> list[str]:
     """The non-empty lines of a tool's output."""
     return [line for line in text.splitlines() if line]
+
+
+def signer_line(
+    key: Key, valid_after: str | None = None, valid_before: str | None = None
+) -> str:
+    """An allowed_signers line for key, with optional validity dates.
+
+    The dates are ssh-keygen times, such as 20260101 or 20260101Z.
+    """
+    options = ['namespaces="git"']
+    if valid_after is not None:
+        options.append(f'valid-after="{valid_after}"')
+    if valid_before is not None:
+        options.append(f'valid-before="{valid_before}"')
+    return f"{key.principal} {','.join(options)} {key.public}\n"
+
+
+REVOKED_SIGNERS = "# Revoked keys, one public key per line.\n"

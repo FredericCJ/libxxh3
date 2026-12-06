@@ -98,3 +98,10 @@ def stranger(tmp_path: pathlib.Path, ssh_keygen: None) -> Key:
     """A throwaway key that no allowed_signers file lists."""
     del ssh_keygen
     return make_key(tmp_path / "keys", "stranger", "stranger@example.com")
+
+
+@pytest.fixture
+def successor(tmp_path: pathlib.Path, ssh_keygen: None) -> Key:
+    """A throwaway key that takes over from the maintainer's key."""
+    del ssh_keygen
+    return make_key(tmp_path / "keys", "successor", "test@example.com")

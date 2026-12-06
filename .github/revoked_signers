@@ -1,0 +1,5 @@
+# Revoked signing keys, one public key per line ("ssh-ed25519 AAAA...").
+# git refuses every signature that a key listed here made, whatever its
+# date: list a key only when it is compromised or lost. A key that is
+# merely retired gets a valid-before date in allowed_signers and
+# release_signers instead. See doc/signing_keys.md.

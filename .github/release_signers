@@ -1,0 +1,6 @@
+# The keys that may sign release tags, in the allowed signers format of
+# ssh-keygen(1). tools/release.py and tools/check_release.py check every
+# tag against this file; commits are checked against allowed_signers.
+# valid-after and valid-before record when a key started and stopped
+# signing releases. See doc/signing_keys.md before changing this file.
+frederic.ferragne@outlook.com namespaces="git",valid-after="20261205Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMMgskW0nbCgHZIhlQExSvDzVOaYcLVCvORWjw5Ik2hs

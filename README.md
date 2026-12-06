@@ -136,8 +136,9 @@ target.
   [BARR-C:2018 matrix](doc/compliance/barr_c2018.md),
   [SEI CERT C matrix](doc/compliance/cert_c2016.md) and
   [deviation register](doc/compliance/deviations.md)
-- [CI/CD](doc/ci_cd.md), [branching and releases](doc/branching_and_release.md)
-  and [local testing](doc/local_testing.md)
+- [CI/CD](doc/ci_cd.md), [reproducible builds](doc/reproducibility.md),
+  [branching and releases](doc/branching_and_release.md),
+  [signing keys](doc/signing_keys.md) and [local testing](doc/local_testing.md)
 - [Changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md) and
   [security policy](SECURITY.md)
 

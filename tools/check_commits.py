@@ -14,7 +14,8 @@ Usage:
 The first form checks one message, as the commit-msg hook does. The
 second checks every commit of the ranges, for example origin/main..HEAD.
 With --signatures, each commit must also carry an SSH signature made by
-a key listed in .github/allowed_signers.
+a key listed in .github/allowed_signers and not in
+.github/revoked_signers, which must exist (see tools/signers.py).
 
 The project's types and scopes are listed in CONTRIBUTING.md. The exit
 status is 1 when any message or signature is rejected.
@@ -26,8 +27,10 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import signers
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ALLOWED_SIGNERS = ROOT / ".github" / "allowed_signers"
 TYPES = (
     "build",
     "chore",
@@ -179,25 +182,11 @@ def git(*arguments: str) -> str:
     ).stdout
 
 
-def git_succeeds(*arguments: str) -> bool:
-    """Run git in the repository; tell whether it exited with status 0."""
-    result = subprocess.run(
-        ["git", *arguments],
-        cwd=ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    return result.returncode == 0
-
-
 def has_allowed_signature(commit: str) -> bool:
-    """Tell whether a key of .github/allowed_signers signed commit."""
-    return git_succeeds(
-        "-c",
-        "gpg.ssh.allowedSignersFile=" + str(ALLOWED_SIGNERS),
-        "verify-commit",
-        commit,
+    """Tell whether a trusted, unrevoked key signed commit."""
+    return (
+        signers.verify("commit", commit, signers.ALLOWED, signers.REVOKED)
+        is None
     )
 
 
@@ -254,6 +243,10 @@ def main() -> int:
     if options.message_file is not None:
         message = options.message_file.read_text(encoding="utf-8")
         problems = check_message(message)
+    elif options.signatures and not (ROOT / signers.REVOKED).is_file():
+        problems = [
+            f"{signers.REVOKED} is missing; git would accept revoked keys"
+        ]
     else:
         problems = []
         for revision_range in options.ranges:
