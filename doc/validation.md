@@ -52,6 +52,9 @@ same code.
   oracle reports the pinned version (`XXH_versionNumber()` 803).
 - The commit is the one that the tarball records:
   `git get-tar-commit-id` prints it from the tarball's header.
+- Every week, the upstream workflow runs the same tests against the head of
+  xxHash's `dev` branch (see [CI/CD](ci_cd.md)). It shows early whether a
+  later xxHash agrees, without letting upstream change a CI result.
 
 ## Configurations
 

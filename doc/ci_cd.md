@@ -1,13 +1,15 @@
 # CI/CD
 
-All builds run in GitHub Actions. Three workflows cover the testing, build,
-documentation and release pipelines:
+All builds run in GitHub Actions. Four workflows cover the testing, build,
+documentation and release pipelines, and the lane that follows upstream
+xxHash:
 
 | Pipeline | Workflow | Trigger |
 | --- | --- | --- |
 | Testing and build | `.github/workflows/ci.yml` | Push to `main` or `release/**`, pull request, manual, and called by the release |
 | Documentation | `ci.yml` job `docs` (gate), then `.github/workflows/docs.yml` (publication) | `docs.yml` runs after a successful CI run on a push to `main`, or manually |
 | Release | `.github/workflows/release.yml` | Push of a version tag `vX.Y.Z` or `vX.Y.Z-rc.N` |
+| Upstream oracle | `.github/workflows/upstream.yml` | Every Monday, or manually; it does not gate changes |
 
 ## Principles
 
@@ -157,6 +159,17 @@ The checks of the sources leave the fixtures out: the `style` job, the
 pre-commit hook, `tools/check_style.py` without arguments and Doxygen's
 input. `.gitattributes` allows the tab that `style_faults.c` seeds into its
 indentation.
+
+## Upstream workflow
+
+CI compares libxxh3 with a pinned xxHash release, so a change upstream never
+changes a CI result by itself. `upstream.yml` runs the reference tests
+against the head of xxHash's `dev` branch instead (`ci/run_job.sh
+upstream-oracle`), every week. The test output names the commit. A failure
+does not block anything, but it is investigated: either upstream changed a
+hash value, which the specification forbids and which is reported upstream,
+or it changed an interface that the tests use. The pin in
+`cmake/Xxh3Oracle.cmake` moves only through a reviewed change.
 
 ## Documentation workflow
 

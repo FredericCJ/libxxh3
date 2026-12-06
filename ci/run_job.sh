@@ -25,6 +25,9 @@
 #   abi-ARCH       binary interface of the working tree against the latest
 #                  stable release, for ARCH (x86_64 and aarch64 natively,
 #                  riscv64 cross-compiled), with the release's consumers
+#   upstream-oracle
+#                  reference tests against the dev branch of xxHash
+#                  instead of the pinned release (needs the network)
 #
 # The GitHub Actions jobs (.github/workflows/ci.yml) and the local runner
 # (ci/run_local.sh) both call this script, so a job runs the same commands
@@ -173,6 +176,25 @@ abi()
     ci/check_abi.sh "build/abi-${arch}"
 }
 
+# The reference tests against the dev branch of xxHash, which the pinned
+# oracle (cmake/Xxh3Oracle.cmake) does not follow. .github/workflows/
+# upstream.yml runs it every week; it does not gate changes.
+upstream_oracle()
+{
+    sources=build/upstream-xxhash
+    rm -rf "${sources}" build/upstream-reference
+    git clone --quiet --depth 1 --branch dev \
+        https://github.com/Cyan4973/xxHash.git "${sources}"
+    label="xxHash dev $(git -C "${sources}" rev-parse HEAD)"
+    echo "upstream oracle: ${label}"
+    cmake --preset reference -B build/upstream-reference \
+        -DXXH3_ORACLE_SOURCE_DIR="$(pwd)/${sources}" \
+        -DXXH3_ORACLE_LABEL="${label}"
+    cmake --build build/upstream-reference
+    ctest --test-dir build/upstream-reference --label-regex '^reference$' \
+        --parallel 4 --output-on-failure
+}
+
 if [ "$#" -ne 1 ]; then
     sed -n '/^# Usage:/,/^# in both/p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
@@ -196,6 +218,9 @@ case "$1" in
         ;;
     abi-x86_64 | abi-aarch64 | abi-riscv64)
         abi "${1#abi-}"
+        ;;
+    upstream-oracle)
+        upstream_oracle
         ;;
     *)
         cmake --workflow --preset "ci-$1"

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# The reference tests against the dev branch of xxHash, every week and on
+# demand. CI compares libxxh3 with a pinned xxHash release
+# (cmake/Xxh3Oracle.cmake); this lane shows early when upstream changes a
+# result, or an interface that the tests use. It does not gate changes: a
+# failure is investigated, and the pin moves only through a reviewed
+# change. See doc/ci_cd.md.
+name: Upstream
+
+on:
+  schedule:
+    - cron: "23 5 * * 1" # Mondays at 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream
+  cancel-in-progress: false
+
+jobs:
+  reference:
+    name: Reference tests against xxHash dev
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        run: ci/install_deps.sh base gcc
+      - name: Run the reference tests against xxHash dev
+        run: ci/run_job.sh upstream-oracle

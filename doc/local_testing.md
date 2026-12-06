@@ -31,8 +31,8 @@ repository, or to the directory given with `-b`.
 
 A job name is either:
 - one of `style`, `tooling`, `dockerfile`, `lint`, `package-x86_64`,
-  `package-aarch64`, `package-riscv64`, `abi-x86_64`, `abi-aarch64` and
-  `abi-riscv64` (see `ci/run_job.sh`);
+  `package-aarch64`, `package-riscv64`, `abi-x86_64`, `abi-aarch64`,
+  `abi-riscv64` and `upstream-oracle` (see `ci/run_job.sh`);
 - a CMake workflow preset without its `ci-` prefix.
 
 `package-aarch64` and `abi-aarch64` need an AArch64 host. The `abi-*` jobs
