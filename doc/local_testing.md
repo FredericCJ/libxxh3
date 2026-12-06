@@ -33,7 +33,8 @@ The sources are mounted read-only. Build trees go to `build/` in the
 repository, or to the directory given with `-b`.
 
 A job name is either:
-- one of `style`, `tooling`, `dockerfile`, `lint`, `package-x86_64`,
+- one of `style`, `tooling`, `dockerfile`, `lint`, `cmake-minimum`,
+  `package-x86_64`,
   `package-aarch64`, `package-riscv64`, `reproducible-x86_64`,
   `reproducible-aarch64`, `reproducible-riscv64`, `abi-x86_64`,
   `abi-aarch64`, `abi-riscv64` and `upstream-oracle` (see
@@ -56,8 +57,11 @@ configure; without a network, configure them with
 
 ## Without Docker
 
-The presets work directly with CMake 3.25 or later, Ninja and the tools that
-`ci/install_deps.sh` lists for each profile:
+The presets work directly with CMake 3.30 or later, Ninja and the tools that
+`ci/install_deps.sh` lists for each profile. They require the header tests
+in C++26, which CMake knows from 3.30 on; with CMake 3.25 to 3.29, use the
+`cmake-minimum` preset, or configure without a preset, which tests the C++
+standards that CMake and the compiler both know:
 
 ```sh
 cmake --list-presets=all                  # every preset

@@ -38,6 +38,10 @@
 #                  each must equal the one in build/packages/ (built by
 #                  the package-ARCH and docs jobs), or diffoscope explains
 #                  the difference in build/reproducible-ARCH/
+#   cmake-minimum  the cmake-minimum workflow, with the oldest CMake that
+#                  CMakeLists.txt accepts (ci/cmake.lock, installed into
+#                  build/cmake-tools), then ninja -t missingdeps on its
+#                  build: every use of a generated file must depend on it
 #   abi-ARCH       binary interface of the working tree against the latest
 #                  stable release, for ARCH (x86_64 and aarch64 natively,
 #                  riscv64 cross-compiled), with the release's consumers
@@ -302,6 +306,31 @@ reproducible()
     return "${status}"
 }
 
+# The release build and its tests with the oldest CMake that CMakeLists.txt
+# accepts, which ci/cmake.lock pins. A dependency on a generated file that
+# the build does not declare would let a target build before its input:
+# ninja -t missingdeps fails on one.
+cmake_minimum()
+{
+    tools="$(pwd)/build/cmake-tools"
+    ci/install_tools.sh --lock ci/cmake.lock "${tools}"
+    PATH="${tools}/bin:${PATH}"
+    export PATH
+    required="$(sed -n 's/^cmake_minimum_required(VERSION \([0-9.]*\)).*/\1/p' \
+        CMakeLists.txt)"
+    found="$(cmake --version | head -n 1)"
+    case "${found}" in
+        "cmake version ${required}."*) ;;
+        *)
+            echo "run_job.sh: cmake-minimum needs CMake ${required}," \
+                "not '${found}'" >&2
+            exit 1
+            ;;
+    esac
+    tested_workflow cmake-minimum cmake-minimum
+    ninja -C build/cmake-minimum -t missingdeps
+}
+
 # The binary interface against the latest stable release (ci/check_abi.sh):
 # $1 is the architecture. RV64 is cross-compiled and runs under QEMU; the
 # others need a host of their architecture.
@@ -369,6 +398,9 @@ case "$1" in
         ;;
     upstream-oracle)
         upstream_oracle
+        ;;
+    cmake-minimum)
+        cmake_minimum
         ;;
     analyzer | bench)
         # These workflows do not run the test suite.

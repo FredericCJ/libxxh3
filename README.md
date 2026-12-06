@@ -39,13 +39,17 @@ tar -xzf libxxh3-1.0.0-linux-x86_64.tar.gz
 ```
 
 To build from source, you need CMake 3.25 or later, Ninja, and GCC 15 or
-Clang 21 (or any C23 compiler with `_BitInt` and `constexpr`):
+Clang 21 (or any C23 compiler with `_BitInt` and `constexpr`). The presets
+also test the headers in C++26, which needs CMake 3.30 or later:
 
 ```sh
 cmake --workflow --preset ci-release-x86_64   # configure, build, test, pack
 cmake --preset release && cmake --build --preset release
 cmake --install build/release --prefix /usr/local
 ```
+
+With CMake 3.25 to 3.29, configure without a preset
+(`cmake -B build -G Ninja`), or use the `cmake-minimum` preset.
 
 ## Use
 

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# The oldest CMake that CMakeLists.txt accepts (cmake_minimum_required),
+# for the cmake-minimum job, installed by ci/install_tools.sh --lock.
+# Same format as ci/tools.lock. Kitware publishes no digest on GitHub for
+# these assets: SHA256 comes from cmake-3.25.3-SHA-256.txt, whose OpenPGP
+# signature was checked against Kitware's release key (primary key
+# CBA2 3971 357C 2E65 90D9 EFD3 EC8F EF3A 7BFB 4EDA) when it was pinned.
+cmake 3.25.3 x86_64 tree d4d2ba83301b215857d3b6590cd4434a414fa151c5807693abe587bd6c03581e https://github.com/Kitware/CMake/releases/download/v3.25.3/cmake-3.25.3-linux-x86_64.tar.gz
+cmake 3.25.3 aarch64 tree cd6e853639f858569e22e6298f009eb24b4702c51c0d5bc1cb36c688f7ce246d https://github.com/Kitware/CMake/releases/download/v3.25.3/cmake-3.25.3-linux-aarch64.tar.gz

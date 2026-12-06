@@ -6,21 +6,36 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
-# Install the pinned linters of ci/tools.lock into PREFIX/bin. Each
-# download is checked against its SHA-256 before it is unpacked, and each
-# installed tool must report its pinned version. A tool that is already
-# installed at its pinned digest is kept, so the script can run before
-# every job.
+# Install the pinned tools of a lock file into PREFIX/bin: by default the
+# linters of ci/tools.lock. Each download is checked against its SHA-256
+# before it is unpacked, and each installed tool must report its pinned
+# version. A tool that is already installed at its pinned digest is kept,
+# so the script can run before every job.
 #
-# Usage: ci/install_tools.sh PREFIX
+# Usage: ci/install_tools.sh [--lock FILE] PREFIX
+#
+# Each line of the lock file is NAME VERSION ARCH KIND SHA256 URL. KIND
+# is bin (the download is the program), tar.gz or tar.xz (the archive
+# holds the program NAME somewhere), or tree (the archive is a whole
+# distribution, unpacked into PREFIX/NAME-VERSION, whose bin/ programs are
+# linked from PREFIX/bin).
 set -eu
 
-if [ "$#" -ne 1 ]; then
-    echo "usage: install_tools.sh PREFIX" >&2
+usage()
+{
+    echo "usage: install_tools.sh [--lock FILE] PREFIX" >&2
     exit 2
-fi
+}
 
 here="$(cd "$(dirname "$0")" && pwd)"
+lock="${here}/tools.lock"
+if [ "${1:-}" = "--lock" ]; then
+    [ "$#" -ge 2 ] || usage
+    lock="$2"
+    shift 2
+fi
+[ "$#" -eq 1 ] || usage
+
 mkdir -p "$1/bin"
 prefix="$(cd "$1" && pwd)"
 
@@ -76,6 +91,16 @@ install_tool()
             tar -xf "${file}" -C "${work}/${name}"
             install_from_archive "${name}" "${work}/${name}"
             ;;
+        tree)
+            rm -rf "${prefix:?}/${name}-"*
+            mkdir "${prefix}/${name}-${version}"
+            tar -xf "${file}" -C "${prefix}/${name}-${version}" \
+                --strip-components=1
+            for program in "${prefix}/${name}-${version}"/bin/*; do
+                ln -sf "../${name}-${version}/bin/${program##*/}" \
+                    "${prefix}/bin/${program##*/}"
+            done
+            ;;
         *)
             echo "install_tools.sh: unknown kind '${kind}'" >&2
             exit 1
@@ -91,7 +116,7 @@ install_tool()
     echo "install_tools.sh: ${name} ${version}"
 }
 
-grep -v -e '^#' -e '^$' "${here}/tools.lock" >"${work}/lock"
+grep -v -e '^#' -e '^$' "${lock}" >"${work}/lock"
 while read -r name version tool_arch kind digest url; do
     if [ "${tool_arch}" = "${arch}" ]; then
         install_tool "${name}" "${version}" "${kind}" "${digest}" "${url}"

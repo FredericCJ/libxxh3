@@ -70,6 +70,19 @@ def test_usage_error_without_arguments(script: str) -> None:
     assert "sage" in done.stdout + done.stderr
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [["--lock"], ["--lock", "ci/cmake.lock"]],
+    ids=["no-file", "no-prefix"],
+)
+def test_install_tools_needs_a_lock_file_and_a_prefix(
+    arguments: list[str],
+) -> None:
+    done = run(["sh", "ci/install_tools.sh", *arguments])
+    assert done.returncode == USAGE_ERROR
+    assert "usage: install_tools.sh [--lock FILE] PREFIX" in done.stderr
+
+
 def test_install_deps_rejects_an_unknown_profile() -> None:
     done = run(["sh", "ci/install_deps.sh", "no-such-profile"])
     assert done.returncode == USAGE_ERROR
@@ -232,13 +245,24 @@ class Installer:
             return []
         return log.read_text(encoding="utf-8").split()
 
-    def run(self) -> subprocess.CompletedProcess[str]:
-        """Run the installer into the prefix."""
-        lock = "# test lock\n" + "".join(f"{line}\n" for line in self.lines)
-        (self.ci / "tools.lock").write_text(lock, encoding="utf-8")
+    def run(self, lock: str | None = None) -> subprocess.CompletedProcess[str]:
+        """Run the installer into the prefix, with the lock file named lock.
+
+        Without a name, the pins go to the default lock, ci/tools.lock;
+        with one, they go to that file, given by --lock, and the default
+        lock pins nothing.
+        """
+        text = "# test lock\n" + "".join(f"{line}\n" for line in self.lines)
+        argv = ["sh", str(self.ci / "install_tools.sh")]
+        if lock is None:
+            (self.ci / "tools.lock").write_text(text, encoding="utf-8")
+        else:
+            (self.ci / "tools.lock").write_text("# none\n", encoding="utf-8")
+            (self.ci / lock).write_text(text, encoding="utf-8")
+            argv += ["--lock", str(self.ci / lock)]
         path = f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}"
         return run(
-            ["sh", str(self.ci / "install_tools.sh"), str(self.prefix)],
+            [*argv, str(self.prefix)],
             env={"PATH": path, "FAKE_SERVER": str(self.server)},
         )
 
@@ -321,6 +345,51 @@ def test_rejects_an_archive_with_two_candidates(
     done = installer.run()
     assert done.returncode != 0
     assert "expected one 'packed'" in done.stderr
+
+
+def test_installs_a_tree_from_another_lock(
+    installer: Installer, tmp_path: pathlib.Path
+) -> None:
+    packed = archive(
+        tmp_path / "archive",
+        ["dist-1.2.3/bin/tree", "dist-1.2.3/bin/helper", "dist-1.2.3/doc/x"],
+    )
+    digest = installer.publish("tree.tar.gz", packed)
+    installer.pin("tree", "tree", "tree.tar.gz", digest)
+
+    first = installer.run(lock="other.lock")
+    assert first.returncode == 0, first.stderr
+    home = installer.prefix / f"tree-{FAKE_VERSION}"
+    for program in ("tree", "helper"):
+        link = installer.prefix / "bin" / program
+        assert link.is_symlink()
+        assert link.resolve() == (home / "bin" / program).resolve()
+    assert (home / "doc" / "x").is_file()
+
+    second = installer.run(lock="other.lock")
+    assert second.returncode == 0, second.stderr
+    assert second.stdout == ""
+    assert len(installer.requests()) == 1
+
+
+def test_the_cmake_lock_pins_the_declared_minimum() -> None:
+    text = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    declared = re.search(
+        r"^cmake_minimum_required\(VERSION ([\d.]+)\)", text, re.MULTILINE
+    )
+    assert declared is not None
+    lock = (ROOT / "ci" / "cmake.lock").read_text(encoding="utf-8")
+    pins = [
+        line.split()
+        for line in lock.splitlines()
+        if line and not line.startswith("#")
+    ]
+    assert {pin[2] for pin in pins} == {"x86_64", "aarch64"}
+    for name, version, _, kind, digest, url in pins:
+        assert (name, kind) == ("cmake", "tree")
+        assert version.startswith(f"{declared.group(1)}.")
+        assert re.fullmatch(r"[0-9a-f]{64}", digest)
+        assert url.startswith("https://github.com/Kitware/CMake/releases/")
 
 
 FAKE_CMAKE = """\

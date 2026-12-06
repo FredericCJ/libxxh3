@@ -17,8 +17,9 @@ cd libxxh3
 git config core.hooksPath .githooks        # commit-msg and pre-commit checks
 ```
 
-The tools are GCC 15 or Clang 21, CMake 3.25+, Ninja, Python 3, clang-format 21
-and, for the analysis jobs, clang-tidy 21 and cppcheck. The development
+The tools are GCC 15 or Clang 21, CMake 3.30+ (3.25+ without the
+presets), Ninja, Python 3, clang-format 21 and, for the analysis jobs,
+clang-tidy 21 and cppcheck. The development
 container provides all of them, together with the emulators; see
 [local testing](doc/local_testing.md).
 

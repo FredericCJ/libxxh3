@@ -140,6 +140,7 @@ jobs:
         include:
           - { job: gcc-release, deps: base gcc }
           - { job: clang-release, deps: base clang }
+          - { job: cmake-minimum, deps: base gcc }
           - { job: limb, deps: base gcc clang }
           - { job: scalar-gcc, deps: base gcc }
           - { job: scalar-clang, deps: base clang gcc }

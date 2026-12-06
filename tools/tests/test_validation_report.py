@@ -77,6 +77,7 @@ FACTS = {
     "system": "Linux",
     "processor": "x86_64",
     "compilers": "C GNU 15.2.0, C++ GNU 15.2.0",
+    "cmake": "4.2.3",
     "build_type": "Release",
     "c_flags": "",
     "oracle": "xxHash 0.8.3, commit e626a72",
@@ -343,7 +344,8 @@ def test_renders_one_row_per_run_and_the_kernel_coverage(
     )
     assert (
         "| x86 | x86 | x86_64 | Fake CPU @ 3.0GHz | native "
-        "| C GNU 15.2.0, C++ GNU 15.2.0 | - | scalar, sse2, avx2, avx512 "
+        "| C GNU 15.2.0, C++ GNU 15.2.0; CMake 4.2.3 | - "
+        "| scalar, sse2, avx2, avx512 "
         "| avx2 | scalar, sse2, avx2 | 7 passed, 1 skipped |"
     ) in lines
     # QEMU_CPU matters only under an emulator or a launcher.

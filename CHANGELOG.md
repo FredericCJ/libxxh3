@@ -36,6 +36,8 @@ shared library together with the layout of the public types, among them
   the image and the Ubuntu packages that CI pins, each one is identical to
   the published one; CI rebuilds every archive on another runner and
   compares. `doc/reproducibility.md` explains how to check a release.
+- CI builds and tests the library with CMake 3.25, the oldest version that
+  it accepts.
 
 ### Changed
 
@@ -50,6 +52,9 @@ shared library together with the layout of the public types, among them
   they used to say `1.1.0`.
 - The documentation pages of the test structures no longer show the
   directory where the documentation was built.
+- The documentation said that the CMake presets work with CMake 3.25. They
+  need CMake 3.30, because they test the headers in C++26. A build without
+  a preset, and the new `cmake-minimum` preset, need CMake 3.25.
 
 ## [1.0.0] - 2026-12-06
 

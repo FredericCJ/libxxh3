@@ -19,6 +19,7 @@ from every build:
 | Linters | Their SHA-256 and version, in `ci/tools.lock` | `ci/install_tools.sh` |
 | Python checkers | Their versions and hashes, in `tools/uv.lock` | `uv sync --locked` |
 | Intel SDE | Its SHA-256, in `ci/install_sde.sh` | The AVX-512 jobs |
+| CMake 3.25, the oldest that the project accepts | Its SHA-256, in `ci/cmake.lock`, from the checksum list that Kitware signs | `ci/install_tools.sh --lock`, in the `cmake-minimum` job |
 | GitHub Actions | A full commit SHA, with the version in a comment | Every `uses:` |
 | xxHash, the test oracle | The SHA-256 of the release tarball, in `cmake/Xxh3Oracle.cmake` | The reference tests (see [validation](validation.md)) |
 

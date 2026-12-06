@@ -121,9 +121,9 @@ The tables above say what CI is designed to run. Each CI run also records
 what did run, and shows it in a validation report.
 
 1. Configure writes `validation-build.json` in the build tree
-   (`cmake/Xxh3Evidence.cmake`): the version, the target, the compilers, the
-   options, the kernels compiled in, the emulator or launcher of the tests
-   and the oracle.
+   (`cmake/Xxh3Evidence.cmake`): the version, the target, the compilers,
+   the version of CMake, the options, the kernels compiled in, the emulator
+   or launcher of the tests and the oracle.
 2. Each test preset writes a JUnit report, `junit-<test preset>.xml`. One
    workflow can run several test presets on one build, each on a different
    emulated processor (the AArch64 and RV64 jobs run six and five).

@@ -54,6 +54,7 @@ xxHash:
 | Dockerfile | x86-64 runner | BuildKit checks of `ci/docker/Dockerfile` (`docker build --check`) |
 | Static analysis | x86-64 | clang-tidy, and cppcheck with the MISRA addon, on x86-64, AArch64 and RV64 builds; the gate tests of the analysis tools (see "Gate tests" below) |
 | `gcc-release`, `clang-release` | x86-64 | Release builds and all tests with each compiler, including the C++ consumer tests in C++17 to C++26 |
+| `cmake-minimum` | x86-64 | The GCC release build and its tests with CMake 3.25, the oldest version that `CMakeLists.txt` accepts, pinned in `ci/cmake.lock`. CMake 3.25 knows C++ standards up to C++23, so the header tests stop there. Then `ninja -t missingdeps` checks that every use of a generated file depends on the rule that generates it |
 | `limb` | x86-64 | The 32-bit limb multiplication that replaces `unsigned _BitInt(128)`; the C++ tests use Clang++ against the GCC library |
 | `scalar-gcc`, `scalar-clang` | x86-64 | SIMD disabled, `-pedantic-errors`: the strictly conforming C23 subset; in `scalar-clang`, the C++ tests use G++ against the Clang library |
 | `asan-gcc`, `asan-clang` | x86-64 | AddressSanitizer and UndefinedBehaviorSanitizer |

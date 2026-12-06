@@ -67,6 +67,7 @@ FACT_TYPES: dict[str, type] = {
     "system": str,
     "processor": str,
     "compilers": str,
+    "cmake": str,
     "build_type": str,
     "c_flags": str,
     "oracle": str,
@@ -351,7 +352,7 @@ def run_row(document: dict[str, Any], run: dict[str, Any]) -> str:
         build["processor"],
         document["host"]["cpu"],
         emulation(build, run),
-        build["compilers"],
+        f"{build['compilers']}; CMake {build['cmake']}",
         ", ".join(build["options"]),
         ", ".join(build["kernels"]),
         evidence.get("active", ""),
@@ -428,7 +429,7 @@ def render(
         "## Test runs",
         "",
         (
-            "| Job | Run | Target | Host CPU | Emulation | Compilers "
+            "| Job | Run | Target | Host CPU | Emulation | Tools "
             "| Options | Kernels compiled | Selected | Exercised | Tests |"
         ),
         "| --- " * 11 + "|",

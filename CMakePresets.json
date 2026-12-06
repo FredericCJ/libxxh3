@@ -72,6 +72,17 @@
             ]
         },
         {
+            "name": "cmake-minimum",
+            "displayName": "GCC release, oldest CMake",
+            "description": "The GCC release build for the oldest CMake that the project accepts (3.25), which knows C++ standards up to C++23",
+            "inherits": [
+                "gcc-release"
+            ],
+            "cacheVariables": {
+                "XXH3_CXX_STANDARDS": "17;20;23"
+            }
+        },
+        {
             "name": "clang-release",
             "displayName": "Clang release",
             "description": "Optimized build with Clang",
@@ -427,6 +438,10 @@
             "configurePreset": "gcc-release"
         },
         {
+            "name": "cmake-minimum",
+            "configurePreset": "cmake-minimum"
+        },
+        {
             "name": "clang-release",
             "configurePreset": "clang-release"
         },
@@ -610,6 +625,13 @@
         {
             "name": "gcc-release",
             "configurePreset": "gcc-release",
+            "inherits": [
+                "test-base"
+            ]
+        },
+        {
+            "name": "cmake-minimum",
+            "configurePreset": "cmake-minimum",
             "inherits": [
                 "test-base"
             ]
@@ -1045,6 +1067,23 @@
                 {
                     "type": "test",
                     "name": "gcc-release"
+                }
+            ]
+        },
+        {
+            "name": "ci-cmake-minimum",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "cmake-minimum"
+                },
+                {
+                    "type": "build",
+                    "name": "cmake-minimum"
+                },
+                {
+                    "type": "test",
+                    "name": "cmake-minimum"
                 }
             ]
         },
