@@ -58,6 +58,40 @@ git -c gpg.ssh.allowedSignersFile=.github/release_signers \
 
 A tag is only made on a commit that passed CI, and the release workflow
 checks that again before it publishes anything (see
-[branching and releases](doc/branching_and_release.md)). Release archives
-come with `SHA256SUMS` and GitHub build-provenance attestations. Verify them
-with `gh attestation verify <archive> --repo FredericCJ/libxxh3`.
+[branching and releases](doc/branching_and_release.md)). A published
+release is immutable: its assets and its tag can never change.
+
+From 1.1.0-rc.1 on, every asset but `SHA256SUMS` carries a
+build-provenance attestation, and every archive an attestation of the SPDX
+inventory,
+`libxxh3-X.Y.Z.spdx.json`. Both are signed for the workflow
+`.github/workflows/release.yml` of `FredericCJ/libxxh3`, run for the tag on
+a GitHub-hosted runner. To verify a release, with the GitHub CLI 2.102.0 or
+later (earlier versions match `--signer-workflow` too loosely), where
+`SHA` is the commit that the tag names (`git rev-parse v1.1.0^{commit}`):
+
+```sh
+gh release download v1.1.0 --repo FredericCJ/libxxh3 --dir libxxh3-1.1.0
+cd libxxh3-1.1.0
+sha256sum --check --strict SHA256SUMS
+for asset in libxxh3-*; do
+    gh attestation verify "${asset}" --repo FredericCJ/libxxh3 \
+        --signer-workflow FredericCJ/libxxh3/.github/workflows/release.yml \
+        --source-ref refs/tags/v1.1.0 --source-digest SHA \
+        --deny-self-hosted-runners
+done
+gh attestation verify libxxh3-1.1.0-linux-x86_64.tar.gz \
+    --repo FredericCJ/libxxh3 \
+    --signer-workflow FredericCJ/libxxh3/.github/workflows/release.yml \
+    --predicate-type https://spdx.dev/Document/v2.3
+gh release verify v1.1.0 --repo FredericCJ/libxxh3
+gh release verify-asset v1.1.0 libxxh3-1.1.0-src.tar.gz \
+    --repo FredericCJ/libxxh3
+```
+
+`gh release verify` checks GitHub's own attestation of the release and the
+digests of its assets. It does not cover the source code archives that
+GitHub generates for every tag; the signed tag and
+`libxxh3-X.Y.Z-src.tar.gz` are the reference for the sources. The release
+workflow runs these checks itself, on a fresh runner, once the release is
+published (`ci/verify_release.sh`).

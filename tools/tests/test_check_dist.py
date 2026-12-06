@@ -92,6 +92,7 @@ def write_archive(path: pathlib.Path, root: str, members: Members) -> None:
     with tarfile.open(path, "w:gz") as archive:
         directory = tarfile.TarInfo(root)
         directory.type = tarfile.DIRTYPE
+        directory.mode = 0o755
         archive.addfile(directory)
         for name, text in members.items():
             info = tarfile.TarInfo(f"{root}/{name}" if root else name)

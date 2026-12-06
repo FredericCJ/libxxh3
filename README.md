@@ -35,8 +35,17 @@ the pkg-config file. To check and unpack one:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf libxxh3-1.0.0-linux-x86_64.tar.gz
+gh attestation verify libxxh3-1.1.0-linux-x86_64.tar.gz \
+    --repo FredericCJ/libxxh3 \
+    --signer-workflow FredericCJ/libxxh3/.github/workflows/release.yml
+tar -xzf libxxh3-1.1.0-linux-x86_64.tar.gz
 ```
+
+[SECURITY.md](SECURITY.md#verifying-releases) gives the complete
+verification. Each release also publishes its SPDX inventory
+(`libxxh3-X.Y.Z.spdx.json`), its compliance summary
+(`libxxh3-X.Y.Z-compliance.md`) and the validation report of its CI run
+(`libxxh3-X.Y.Z-validation.md`).
 
 To build from source, you need CMake 3.25 or later, Ninja, and GCC 15 or
 Clang 21 (or any C23 compiler with `_BitInt` and `constexpr`). The presets

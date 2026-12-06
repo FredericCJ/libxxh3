@@ -51,6 +51,11 @@ shared library together with the layout of the public types, among them
   guidelines applied to C23 by analogy, and the deviations. It also
   publishes the validation report of its CI run,
   `libxxh3-X.Y.Z-validation.md`.
+- After publishing, the release workflow verifies the release as a
+  consumer, on a fresh runner: the digests, the attestations of every
+  asset for the release workflow, the tag and the commit, GitHub's own
+  attestation of the release, its immutability, and the examples built
+  against the published package. SECURITY.md gives the same commands.
 
 ### Changed
 

@@ -311,3 +311,18 @@ def test_ci_keeps_the_reports_that_a_release_publishes() -> None:
             "retention-days": 14,
         }
     ]
+
+
+def test_a_release_is_verified_as_a_consumer_would() -> None:
+    """After publishing, a fresh job verifies what GitHub serves."""
+    workflow = jobs(ROOT / ".github" / "workflows" / "release.yml")
+    job = workflow["verify-release"]
+    assert job["needs"] == ["verify", "publish"]
+    assert job["permissions"] == {
+        "contents": "read",
+        "attestations": "read",
+    }
+    runs = " ".join(step.get("run", "") for step in job["steps"])
+    assert "ci/install_tools.sh --lock ci/gh.lock" in runs
+    assert "ci/verify_release.sh" in runs
+    assert '--commit "$(git rev-parse HEAD)"' in runs

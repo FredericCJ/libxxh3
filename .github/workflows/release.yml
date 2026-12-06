@@ -10,9 +10,11 @@
 #    that CI passed on the tagged commit before it was tagged;
 # 2. run the whole CI workflow on the tagged commit again;
 # 3. publish a GitHub release with the packages that CI built and tested,
-#    the documentation, the source archive, SHA-256 sums and build
-#    provenance attestations, once tools/check_dist.py has found the same
-#    full version in the name and the contents of every asset.
+#    the documentation, the source archive, the SPDX inventory, the
+#    compliance summary, the validation report, SHA-256 sums and
+#    attestations, once tools/check_dist.py has found the same full version
+#    in the name and the contents of every asset;
+# 4. verify the published release as a consumer, on a fresh runner.
 # See doc/branching_and_release.md.
 name: Release
 
@@ -143,3 +145,43 @@ jobs:
               set -- "$@" --prerelease
           fi
           python3 tools/publish_release.py "$@" "${TAG}" dist/*
+
+  # A consumer's verification, on a fresh runner, of what GitHub now serves:
+  # digests, attestations of release.yml for this tag and commit, GitHub's
+  # release attestation, immutability, and the examples built against the
+  # x86_64 package. See ci/verify_release.sh.
+  verify-release:
+    name: Verify the release as a consumer
+    needs: [verify, publish]
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+    timeout-minutes: 20
+    permissions:
+      contents: read # download the release
+      attestations: read # fetch the attestations of its assets
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends ca-certificates git
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Install the tools
+        run: ci/install_deps.sh --snapshot base gcc
+      - name: Install the pinned GitHub CLI
+        run: |
+          ci/install_tools.sh --lock ci/gh.lock "${RUNNER_TEMP}/tools"
+          echo "${RUNNER_TEMP}/tools/bin" >> "${GITHUB_PATH}"
+      - name: Download and verify the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          XXH3_CXX_COMPILERS: g++
+        run: |
+          ci/verify_release.sh --repository "${GITHUB_REPOSITORY}" \
+              --commit "$(git rev-parse HEAD)" "${TAG}" \
+              "${RUNNER_TEMP}/verify"

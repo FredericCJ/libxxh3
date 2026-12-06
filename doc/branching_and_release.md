@@ -134,7 +134,11 @@ release is published.
   tag of its branch, and a release candidate never follows the release of
   its own version.
 - Tags are never moved or deleted, and published releases are immutable. A
-  faulty release is superseded by a new version.
+  faulty release is superseded by a new version. It is withdrawn, never
+  deleted: its notes say that it is withdrawn, and why, and if it was the
+  latest release, the stable release before it becomes the latest again
+  until the new version is out. An immutable release keeps its notes and
+  flags editable.
 - Repository rulesets protect `v*` tags: only repository administrators can
   create them, and nobody can move or delete them.
 

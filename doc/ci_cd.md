@@ -245,6 +245,26 @@ The tag starts `release.yml`:
    repository makes releases immutable once published: their assets and tag
    can never change, and the tag name can never be reused. A faulty release
    is therefore superseded by a new version, never changed.
+4. **Verify the release** (needs Publish), on a fresh runner, as a consumer
+   would (`ci/verify_release.sh`), with the pinned GitHub CLI:
+   - it downloads every asset, and checks them against `SHA256SUMS` and
+     with `tools/check_dist.py --release`;
+   - it verifies the build-provenance attestation of every asset and the
+     SPDX attestation of every archive: each must be signed for
+     `.github/workflows/release.yml` of this repository, run for the tag,
+     on the tagged commit, by a GitHub-hosted runner. This needs the
+     GitHub CLI 2.102.0 or later, which the script checks;
+   - it verifies GitHub's attestation of the release and of each asset
+     (`gh release verify`, `gh release verify-asset`), and that the
+     release is immutable;
+   - it builds and runs the C and C++ examples of the published source
+     archive against the published x86-64 package
+     (`ci/check_package.sh` of that archive).
+
+   This job only reads, so a failure of the network or of a GitHub service
+   is handled by rerunning it. A failed check comes after the publication,
+   which cannot be undone: the release is then withdrawn and superseded by
+   a new version (see [branching and releases](branching_and_release.md)).
 
 | Asset | Content |
 | --- | --- |
@@ -260,12 +280,8 @@ The tag starts `release.yml`:
 
 X.Y.Z stands for the full version, such as `1.1.0` or `1.1.0-rc.1`.
 
-To check a downloaded archive:
-
-```sh
-sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify libxxh3-X.Y.Z-linux-x86_64.tar.gz --repo FredericCJ/libxxh3
-```
+[SECURITY.md](../SECURITY.md#verifying-releases) gives the commands that
+check a downloaded release.
 
 ## Maintenance
 
