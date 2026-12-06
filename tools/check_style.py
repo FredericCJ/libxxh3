@@ -22,11 +22,14 @@ in EXEMPTIONS; there is no inline suppression.
 """
 
 import argparse
+import dataclasses
 import fnmatch
 import pathlib
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE_DIRS = ("inc", "src", "test", "bench", "example", "doc")
@@ -34,6 +37,8 @@ LINE_LIMIT = 80
 FUNCTION_LIMIT = 100
 IF_DEPTH_LIMIT = 2
 NAME_LIMIT = 31
+# Module names must differ in their first characters.
+NAME_PREFIX = 8
 # Names that libxxh3 does not choose: reserved implementation names
 # (compiler intrinsics) and the libxxhash API used by the reference tests.
 FOREIGN_PREFIXES = (
@@ -214,17 +219,59 @@ NOT_CAST_BEFORE = {
 }
 
 
+# The statements whose body a break leaves, when no switch is nearer.
+LOOP_KEYWORDS = ("for", "while", "do")
+# The keywords whose rule is broken by their mere use.
+KEYWORD_RULES = {
+    "auto": "1.7.a",
+    "register": "1.7.b",
+    "goto": "1.7.c",
+    "continue": "1.7.d",
+    "short": "5.2.b",
+    "long": "5.2.b",
+}
+# Tokens that may follow the parentheses of a cast.
+CAST_FOLLOWERS = ("(", "-", "~", "!", "*", "&", "++", "--")
+# The kinds of token that are an operand by themselves.
+OPERAND_KINDS = ("id", "num", "str", "chr")
+# A header guard: #ifndef NAME_H, #define NAME_H and, last, #endif.
+GUARD_DIRECTIVES = 3
+# A for statement has three clauses, separated by two semicolons.
+FOR_CLAUSES = 3
+# The license header: it must be within the first characters of a file.
+LICENSE_HEAD = 600
+LICENSE_IDENTIFIER = "SPDX-License-Identifier: MPL-2.0"
+LICENSE_COPYRIGHT = re.compile(
+    r"Copyright \(c\) [0-9]{4}(-[0-9]{4})? FredericCJF"
+)
+LICENSE_NOTICE = (
+    "This Source Code Form is subject to the terms of the Mozilla Public"
+)
+DESCRIPTION = (__doc__ or "").partition("\n")[0]
+
+# A comment or a directive, with the number of its first line.
+Comment = tuple[int, str]
+Directive = tuple[int, str]
+
+
+class Options(argparse.Namespace):
+    """The parsed command line."""
+
+    list_rules: bool
+    files: list[pathlib.Path]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Token:
     """A lexical token with its line and column (both from 1)."""
 
-    def __init__(self, kind, text, line, column):
-        self.kind = kind
-        self.text = text
-        self.line = line
-        self.column = column
+    kind: str
+    text: str
+    line: int
+    column: int
 
-    def is_constant(self):
-        """True for literals, NULL, true, false and UPPER_CASE names."""
+    def is_constant(self) -> bool:
+        """Tell whether the token is a literal, NULL, true, false or CONST."""
         if self.kind in ("num", "str", "chr"):
             return True
         return self.kind == "id" and (
@@ -233,7 +280,17 @@ class Token:
         )
 
 
-def split_comments(text, keep_literals=False):
+@dataclasses.dataclass
+class Block:
+    """An open brace of a switch: its kind and the column of its labels."""
+
+    kind: str
+    label_column: int | None = None
+
+
+def split_comments(
+    text: str, *, keep_literals: bool = False
+) -> tuple[str, list[Comment]]:
     """Return the code with comments and literals blanked, and comments.
 
     Blanking keeps every newline and column; string and character
@@ -284,14 +341,14 @@ def split_comments(text, keep_literals=False):
     return "".join(code), comments
 
 
-def tokenize(code, original):
+def tokenize(code: str, original: str) -> tuple[list[Token], list[Directive]]:
     """Split blanked code into tokens, and list the directives.
 
     Directives come from original, the text with comments blanked but
     literals kept, and their lines are not tokenized.
     """
     tokens = []
-    directives = []
+    directives: list[Directive] = []
     lines = original.split("\n")
     continued = False
     for number, text in enumerate(code.split("\n"), start=1):
@@ -312,14 +369,17 @@ def tokenize(code, original):
                 position += 1
                 continue
             kind = match.lastgroup
-            if kind != "space":
+            if kind is not None and kind != "space":
                 tokens.append(Token(kind, match.group(), number, position + 1))
             position = match.end()
     return tokens, directives
 
 
-def matching(tokens, index, step):
-    """Index of the bracket matching tokens[index], scanning by step."""
+def matching(tokens: Sequence[Token], index: int, step: int) -> int:
+    """Return the index of the bracket matching tokens[index].
+
+    The search goes forwards when step is positive, backwards otherwise.
+    """
     depth = 0
     pairs = OPENING if step > 0 else CLOSING
     while 0 <= index < len(tokens):
@@ -334,9 +394,11 @@ def matching(tokens, index, step):
     return index
 
 
-def operand(tokens, index, step, stops):
-    """Tokens of the operand next to the operator at index."""
-    result = []
+def operand(
+    tokens: Sequence[Token], index: int, step: int, stops: AbstractSet[str]
+) -> list[Token]:
+    """Return the tokens of the operand next to the operator at index."""
+    result: list[Token] = []
     position = index + step
     opening = OPENING if step > 0 else CLOSING
     while 0 <= position < len(tokens):
@@ -345,32 +407,32 @@ def operand(tokens, index, step, stops):
             break
         if text in opening:
             end = matching(tokens, position, step)
-            group = tokens[min(position, end) : max(position, end) + 1]
-            result = result + group if step > 0 else group + result
+            group = list(tokens[min(position, end) : max(position, end) + 1])
+            result = [*result, *group] if step > 0 else [*group, *result]
             position = end + step
             continue
         result = (
-            result + [tokens[position]]
+            [*result, tokens[position]]
             if step > 0
-            else [tokens[position]] + result
+            else [tokens[position], *result]
         )
         position += step
     return result
 
 
-def is_simple(tokens):
-    """True for one identifier or constant, or one parenthesized group."""
+def is_simple(tokens: Sequence[Token]) -> bool:
+    """Tell whether tokens are one name or constant, or one group."""
     if len(tokens) == 1:
-        return tokens[0].kind in ("id", "num", "str", "chr")
+        return tokens[0].kind in OPERAND_KINDS
     return (
-        len(tokens) >= 2
+        len(tokens) > 1
         and tokens[0].text == "("
         and matching(tokens, 0, 1) == len(tokens) - 1
     )
 
 
-def is_constant_expression(tokens):
-    """True when every name in the operand is a constant."""
+def is_constant_expression(tokens: Sequence[Token]) -> bool:
+    """Tell whether every name in the operand is a constant."""
     names = [token for token in tokens if token.kind == "id"]
     return (
         bool(tokens)
@@ -379,13 +441,171 @@ def is_constant_expression(tokens):
     )
 
 
+def is_type_word(word: str) -> bool:
+    """Tell whether a word of a parenthesized group names a type."""
+    return (
+        word in TYPE_WORDS
+        or word.endswith("_t")
+        or (word.startswith(("__m", "sv", "v")) and word.endswith("_t"))
+    )
+
+
+def cast_group(tokens: Sequence[Token], index: int) -> int | None:
+    """Return the end of a group at index placed as a cast, or None.
+
+    A cast's parentheses do not follow a name (other than return) or a
+    closing bracket, are not empty, and are followed by a token.
+    """
+    if tokens[index].text != "(" or index + 1 >= len(tokens):
+        return None
+    previous = tokens[index - 1] if index > 0 else None
+    if previous is not None and (
+        (previous.kind == "id" and previous.text != "return")
+        or previous.text in (")", "]")
+    ):
+        return None
+    end = matching(tokens, index, 1)
+    if not tokens[index + 1 : end] or end + 1 >= len(tokens):
+        return None
+    return end
+
+
+def cast_type(tokens: Sequence[Token], index: int) -> list[str] | None:
+    """Return the type words of a cast that opens at index, or None.
+
+    A cast is a group placed as one (see cast_group) that holds type
+    words, other than (void), and that an operand follows.
+    """
+    end = cast_group(tokens, index)
+    if end is None:
+        return None
+    words = [
+        item.text
+        for item in tokens[index + 1 : end]
+        if item.text not in ("*", "(", ")") and item.kind != "num"
+    ]
+    if (
+        not words
+        or not all(is_type_word(word) for word in words)
+        or words == ["void"]
+    ):
+        return None
+    follower = tokens[end + 1]
+    if follower.kind in OPERAND_KINDS or follower.text in CAST_FOLLOWERS:
+        return words
+    return None
+
+
+def if_depth(ifs: list[bool]) -> int:
+    """Return the number of if blocks that enclose the innermost block."""
+    depth = 0
+    for entry in reversed(ifs):
+        if not entry:
+            break
+        depth += 1
+    return depth
+
+
+def opens_if(tokens: Sequence[Token], index: int) -> bool:
+    """Tell whether the brace at index opens the block of an if or else."""
+    previous = tokens[index - 1].text
+    return previous == "else" or (
+        previous == ")"
+        and tokens[matching(tokens, index - 1, -1) - 1].text == "if"
+    )
+
+
+def block_kind(tokens: Sequence[Token], index: int) -> str:
+    """Return the statement whose block the brace at index opens.
+
+    The result is switch, for, while or do, else block.
+    """
+    if index > 0 and tokens[index - 1].text == ")":
+        opener = matching(tokens, index - 1, -1)
+        if opener > 0 and tokens[opener - 1].text in (
+            "switch",
+            "for",
+            "while",
+        ):
+            return tokens[opener - 1].text
+    elif index > 0 and tokens[index - 1].text == "do":
+        return "do"
+    return "block"
+
+
+def loop_clauses(
+    token: Token, inside: list[Token]
+) -> tuple[list[list[Token]], list[Token]]:
+    """Return the clauses of a loop header to check, and its condition.
+
+    The initial value and the condition of a for loop are checked, if it
+    has three clauses; the whole condition of a while loop is.
+    """
+    if token.text != "for":
+        return [inside], inside
+    clauses: list[list[Token]] = [[]]
+    depth = 0
+    for item in inside:
+        depth += item.text in OPENING
+        depth -= item.text in CLOSING
+        if item.text == ";" and depth == 0:
+            clauses.append([])
+        else:
+            clauses[-1].append(item)
+    if len(clauses) != FOR_CLAUSES:
+        return [], []
+    return clauses[:2], clauses[1]
+
+
+def is_magic_number(item: Token) -> bool:
+    """Tell whether a token is a number other than 0 or 1 in decimal."""
+    if item.kind != "num":
+        return False
+    value = re.match(r"[0-9]+", item.text)
+    return (
+        value is None
+        or int(value.group()) > 1
+        or re.match(r"0[xX]", item.text) is not None
+    )
+
+
+def has_license(text: str) -> bool:
+    """Tell whether the head of a file carries the license header."""
+    head = text[:LICENSE_HEAD]
+    return (
+        LICENSE_IDENTIFIER in head
+        and LICENSE_COPYRIGHT.search(head) is not None
+        and LICENSE_NOTICE in head
+    )
+
+
+def has_guard(directives: list[Directive], text: str) -> bool:
+    """Tell whether the directives guard a header against reinclusion."""
+    names = [directive for _, directive in directives]
+    guard = (
+        re.match(r"#\s*ifndef\s+([A-Z0-9_]+_H)$", names[0]) if names else None
+    )
+    return not (
+        guard is None
+        or len(names) < GUARD_DIRECTIVES
+        or names[1].split() != ["#define", guard.group(1)]
+        or names[-1].split() != ["#endif"]
+        or not re.search(
+            rf"^#endif /\* {guard.group(1)} \*/$", text, re.MULTILINE
+        )
+    )
+
+
 class Checker:
     """Collects the findings of one run."""
 
-    def __init__(self):
-        self.findings = []
+    def __init__(self) -> None:
+        """Start with no finding."""
+        self.findings: list[str] = []
 
-    def report(self, path, line, rule, detail=""):
+    def report(
+        self, path: pathlib.Path, line: int, rule: str, detail: str = ""
+    ) -> None:
         """Record a finding unless a documented deviation exempts it."""
         relative = path.as_posix()
         for exempt_rule, pattern, _ in EXEMPTIONS:
@@ -397,8 +617,8 @@ class Checker:
         message = RULES[rule] + (f": {detail}" if detail else "")
         self.findings.append(f"{relative}:{line}: BARR {rule}: {message}")
 
-    def check_text(self, path, text):
-        """File-level rules: characters, line width, header, ending."""
+    def check_text(self, path: pathlib.Path, text: str) -> None:
+        """Check the file rules: characters, width, header and ending."""
         for number, line in enumerate(text.split("\n"), start=1):
             if "\r" in line:
                 self.report(path, number, "3.6.a")
@@ -408,19 +628,7 @@ class Checker:
                 self.report(path, number, "3.6.b")
             if len(line) > LINE_LIMIT:
                 self.report(path, number, "1.2.a", f"{len(line)} columns")
-        head = text[:600]
-        if (
-            "SPDX-License-Identifier: MPL-2.0" not in head
-            or re.search(
-                r"Copyright \(c\) [0-9]{4}(-[0-9]{4})? "
-                r"FredericCJF",
-                head,
-            )
-            is None
-            or "This Source Code Form is subject to the terms of the "
-            "Mozilla Public"
-            not in head
-        ):
+        if not has_license(text):
             self.report(path, 1, "license")
         if "@file" not in text:
             self.report(path, 1, "2.2.h")
@@ -429,14 +637,18 @@ class Checker:
         ):
             self.report(path, text.count("\n"), "3.3.c")
 
-    def check_comments(self, path, comments):
-        """Comment contents (MISRA C:2025 Rule 3.1 as well)."""
+    def check_comments(
+        self, path: pathlib.Path, comments: list[Comment]
+    ) -> None:
+        """Check comment contents (MISRA C:2025 Rule 3.1 as well)."""
         for line, body in comments:
             if "/*" in body or "//" in body or "\\" in body:
                 self.report(path, line, "2.1.b")
 
-    def check_directives(self, path, directives, is_header, text):
-        """Include, guard and macro rules."""
+    def check_includes(
+        self, path: pathlib.Path, directives: list[Directive]
+    ) -> None:
+        """Check the include and macro rules of the directives."""
         for line, directive in directives:
             include = re.match(r'#\s*include\s*[<"]([^>"]+)[>"]', directive)
             if include:
@@ -454,74 +666,35 @@ class Checker:
                     self.report(path, line, "4.2.d", target)
             if re.match(r"#\s*define\s+[A-Za-z_][A-Za-z0-9_]*\(", directive):
                 self.report(path, line, "6.3.a")
-        if is_header:
-            names = [directive for _, directive in directives]
-            guard = (
-                re.match(r"#\s*ifndef\s+([A-Z0-9_]+_H)$", names[0])
-                if names
-                else None
-            )
-            if (
-                guard is None
-                or len(names) < 3
-                or names[1].split() != ["#define", guard.group(1)]
-                or names[-1].split() != ["#endif"]
-                or not re.search(
-                    rf"^#endif /\* {guard.group(1)} \*/$", text, re.MULTILINE
-                )
-            ):
-                self.report(path, 1, "4.2.b")
 
-    def check_casts(self, path, tokens, text):
-        """Each cast other than (void) has a comment (BARR 1.6.a).
+    def check_guard(
+        self, path: pathlib.Path, directives: list[Directive], text: str
+    ) -> None:
+        """Check that a header has a guard against multiple inclusion."""
+        if not has_guard(directives, text):
+            self.report(path, 1, "4.2.b")
+
+    def check_casts(
+        self, path: pathlib.Path, tokens: list[Token], text: str
+    ) -> None:
+        """Check that each cast other than (void) has a comment (1.6.a).
 
         The comment is on the line of the cast or in the comment lines just
         before the statement that contains it.
         """
         lines = text.split("\n")
         for index, token in enumerate(tokens):
-            if token.text != "(" or index + 1 >= len(tokens):
-                continue
-            previous = tokens[index - 1] if index > 0 else None
-            if previous is not None and (
-                previous.kind == "id"
-                and previous.text not in ("return",)
-                or previous.text in (")", "]")
+            words = cast_type(tokens, index)
+            if words is not None and not self.cast_is_commented(
+                lines, token.line
             ):
-                continue
-            end = matching(tokens, index, 1)
-            inside = tokens[index + 1 : end]
-            if not inside or end + 1 >= len(tokens):
-                continue
-            words = [
-                item.text
-                for item in inside
-                if item.text not in ("*", "(", ")") and item.kind != "num"
-            ]
-            if not words or not all(
-                word in TYPE_WORDS
-                or word.endswith("_t")
-                or word.startswith(("__m", "sv", "v"))
-                and word.endswith("_t")
-                for word in words
-            ):
-                continue
-            if words in (["void"],):
-                continue
-            follower = tokens[end + 1]
-            if not (
-                follower.kind in ("id", "num", "str", "chr")
-                or follower.text in ("(", "-", "~", "!", "*", "&", "++", "--")
-            ):
-                continue
-            if not self.cast_is_commented(lines, token.line):
                 self.report(
                     path, token.line, "1.6.a", "(" + " ".join(words) + ")"
                 )
 
     @staticmethod
-    def cast_is_commented(lines, number):
-        """True when a comment explains the cast on line number.
+    def cast_is_commented(lines: list[str], number: int) -> bool:
+        """Tell whether a comment explains the cast on line number.
 
         The comment is on the same line, or heads the block of code (the
         lines up to the previous blank line, BARR 2.2.b) without crossing
@@ -539,96 +712,91 @@ class Checker:
             position -= 1
         return False
 
-    def check_tokens(self, path, tokens):
-        """Keyword, expression, loop and switch rules."""
-        keywords = {
-            "auto": "1.7.a",
-            "register": "1.7.b",
-            "goto": "1.7.c",
-            "continue": "1.7.d",
-            "short": "5.2.b",
-            "long": "5.2.b",
-        }
+    def check_operators(
+        self, path: pathlib.Path, tokens: list[Token], index: int
+    ) -> None:
+        """Check the operands of && and || (1.4.b) and of == (8.6.a)."""
+        token = tokens[index]
+        if token.text in ("&&", "||"):
+            for side in (-1, 1):
+                if not is_simple(operand(tokens, index, side, OPERAND_STOPS)):
+                    self.report(
+                        path,
+                        token.line,
+                        "1.4.b",
+                        "left" if side < 0 else "right",
+                    )
+        if token.text == "==":
+            left = operand(tokens, index, -1, COMPARISON_STOPS)
+            right = operand(tokens, index, 1, COMPARISON_STOPS)
+            if is_constant_expression(right) and not is_constant_expression(
+                left
+            ):
+                self.report(path, token.line, "8.6.a")
+
+    def check_tokens(self, path: pathlib.Path, tokens: list[Token]) -> None:
+        """Check the keyword, expression, loop and switch rules."""
         for index, token in enumerate(tokens):
-            if token.kind == "id" and token.text in keywords:
-                self.report(path, token.line, keywords[token.text])
+            if token.kind == "id" and token.text in KEYWORD_RULES:
+                self.report(path, token.line, KEYWORD_RULES[token.text])
             if (
                 token.kind == "id"
                 and len(token.text) > NAME_LIMIT
                 and not token.text.startswith(FOREIGN_PREFIXES)
             ):
                 self.report(path, token.line, "6.1.d", token.text)
-            if token.text in ("&&", "||"):
-                for side in (-1, 1):
-                    if not is_simple(
-                        operand(tokens, index, side, OPERAND_STOPS)
-                    ):
-                        self.report(
-                            path,
-                            token.line,
-                            "1.4.b",
-                            "left" if side < 0 else "right",
-                        )
-            if token.text == "==":
-                left = operand(tokens, index, -1, COMPARISON_STOPS)
-                right = operand(tokens, index, 1, COMPARISON_STOPS)
-                if is_constant_expression(
-                    right
-                ) and not is_constant_expression(left):
-                    self.report(path, token.line, "8.6.a")
+            self.check_operators(path, tokens, index)
             if token.text == "bool":
                 self.check_boolean(path, tokens, index)
         self.check_loops(path, tokens)
         self.check_switches(path, tokens)
         self.check_functions(path, tokens)
 
-    def check_functions(self, path, tokens):
-        """Function length, single exit and if nesting (BARR 6.2, 8.2.b).
+    def check_function_end(
+        self, path: pathlib.Path, start: Token, end: Token, returns: int
+    ) -> None:
+        """Check the length and the single exit of a function (6.2)."""
+        if end.line - start.line - 1 > FUNCTION_LIMIT:
+            self.report(
+                path,
+                start.line,
+                "6.2.a",
+                f"{end.line - start.line - 1} lines",
+            )
+        if returns > 1:
+            self.report(path, start.line, "6.2.c")
+
+    def check_functions(self, path: pathlib.Path, tokens: list[Token]) -> None:
+        """Check function length, single exit and if nesting (6.2, 8.2.b).
 
         Function bodies are the brace pairs that start in column 1, as the
         Allman layout of .clang-format places them.
         """
-        start = None
+        start: Token | None = None
         returns = 0
-        ifs = []
+        ifs: list[bool] = []
         for index, token in enumerate(tokens):
             if token.text == "{" and token.column == 1:
                 start, returns, ifs = token, 0, []
             elif start is None:
                 continue
             elif token.text == "}" and token.column == 1:
-                if token.line - start.line - 1 > FUNCTION_LIMIT:
-                    self.report(
-                        path,
-                        start.line,
-                        "6.2.a",
-                        f"{token.line - start.line - 1} lines",
-                    )
-                if returns > 1:
-                    self.report(path, start.line, "6.2.c")
+                self.check_function_end(path, start, token, returns)
                 start = None
             elif token.text == "return":
                 returns += 1
             elif token.text == "{":
-                previous = tokens[index - 1].text
-                is_if = previous == "else" or (
-                    previous == ")"
-                    and tokens[matching(tokens, index - 1, -1) - 1].text
-                    == "if"
-                )
+                is_if = opens_if(tokens, index)
                 ifs.append(is_if)
-                depth = 0
-                for entry in reversed(ifs):
-                    if not entry:
-                        break
-                    depth += 1
-                if is_if and depth > IF_DEPTH_LIMIT:
+                if is_if and if_depth(ifs) > IF_DEPTH_LIMIT:
                     self.report(path, token.line, "8.2.b")
             elif token.text == "}" and ifs:
                 ifs.pop()
 
-    def check_boolean(self, path, tokens, index):
-        """A bool object's name starts with [g][p|pp]b_ (BARR 7.1.o)."""
+    def check_boolean(
+        self, path: pathlib.Path, tokens: list[Token], index: int
+    ) -> None:
+        """Check that a bool object's name starts with [g][p|pp]b_ (7.1.m)."""
         position = index + 1
         while position < len(tokens) and tokens[position].text in (
             "const",
@@ -647,8 +815,11 @@ class Checker:
         ):
             self.report(path, name.line, "7.1.m", name.text)
 
-    def check_loops(self, path, tokens):
-        """Loop conditions: no magic numbers, no assignment, no for(;;)."""
+    def check_loops(self, path: pathlib.Path, tokens: list[Token]) -> None:
+        """Check loop conditions: no magic number or assignment (8.4).
+
+        An infinite loop must be written as for (;;).
+        """
         for index, token in enumerate(tokens):
             if (
                 token.text not in ("for", "while")
@@ -658,29 +829,10 @@ class Checker:
                 continue
             end = matching(tokens, index + 1, 1)
             inside = tokens[index + 2 : end]
-            if token.text == "for":
-                clauses = [[]]
-                depth = 0
-                for item in inside:
-                    depth += item.text in OPENING
-                    depth -= item.text in CLOSING
-                    if item.text == ";" and depth == 0:
-                        clauses.append([])
-                    else:
-                        clauses[-1].append(item)
-                checked = clauses[:2] if len(clauses) == 3 else []
-                condition = clauses[1] if len(clauses) == 3 else []
-            else:
-                checked = [inside]
-                condition = inside
+            checked, condition = loop_clauses(token, inside)
             for clause in checked:
                 for item in clause:
-                    value = re.match(r"[0-9]+", item.text)
-                    if item.kind == "num" and (
-                        value is None
-                        or int(value.group()) > 1
-                        or re.match(r"0[xX]", item.text)
-                    ):
+                    if is_magic_number(item):
                         self.report(path, item.line, "8.4.a", item.text)
             if any(item.text in ASSIGNMENTS for item in condition):
                 self.report(path, token.line, "8.4.b")
@@ -691,58 +843,62 @@ class Checker:
             ):
                 self.report(path, token.line, "8.4.c")
 
-    def check_switches(self, path, tokens):
-        """In a switch, each break lines up with the case label above."""
-        stack = []
+    def check_break(
+        self, path: pathlib.Path, stack: list[Block], token: Token
+    ) -> None:
+        """Check that a break of a switch lines up with its label (8.3.a)."""
+        for block in reversed(stack):
+            if block.kind in LOOP_KEYWORDS:
+                return
+            if block.kind == "switch":
+                if block.label_column != token.column:
+                    self.report(path, token.line, "8.3.a")
+                return
+
+    def check_switches(self, path: pathlib.Path, tokens: list[Token]) -> None:
+        """Check that each break of a switch lines up with the label above."""
+        stack: list[Block] = []
         for index, token in enumerate(tokens):
             if token.text == "{":
-                kind = "block"
-                if index > 0 and tokens[index - 1].text == ")":
-                    opener = matching(tokens, index - 1, -1)
-                    if opener > 0 and tokens[opener - 1].text in (
-                        "switch",
-                        "for",
-                        "while",
-                    ):
-                        kind = tokens[opener - 1].text
-                elif index > 0 and tokens[index - 1].text == "do":
-                    kind = "do"
-                stack.append([kind, None])
+                stack.append(Block(block_kind(tokens, index)))
             elif token.text == "}":
                 if stack:
                     stack.pop()
             elif token.text in ("case", "default") and stack:
-                for frame in reversed(stack):
-                    if frame[0] == "switch":
-                        frame[1] = token.column
-                        break
+                switch = next(
+                    (
+                        block
+                        for block in reversed(stack)
+                        if block.kind == "switch"
+                    ),
+                    None,
+                )
+                if switch is not None:
+                    switch.label_column = token.column
             elif token.text == "break":
-                for frame in reversed(stack):
-                    if frame[0] in ("for", "while", "do"):
-                        break
-                    if frame[0] == "switch":
-                        if frame[1] != token.column:
-                            self.report(path, token.line, "8.3.a")
-                        break
+                self.check_break(path, stack, token)
 
-    def check_modules(self, paths):
-        """Module names, headers and the main() convention."""
-        stems = {}
+    def check_module_names(self, paths: list[pathlib.Path]) -> None:
+        """Check module names: characters, uniqueness, standard headers."""
+        stems: dict[str, list[pathlib.Path]] = {}
         for path in paths:
             stems.setdefault(path.stem, []).append(path)
             if re.fullmatch(r"[a-z0-9_]+\.[ch]", path.name) is None:
                 self.report(path, 1, "4.1.a")
             if path.suffix == ".h" and path.stem in STANDARD_HEADERS:
                 self.report(path, 1, "4.1.c")
-        prefixes = {}
+        prefixes: dict[str, list[str]] = {}
         for stem in stems:
-            prefixes.setdefault(stem[:8], []).append(stem)
-        for prefix, group in prefixes.items():
+            prefixes.setdefault(stem[:NAME_PREFIX], []).append(stem)
+        for group in prefixes.values():
             if len(group) > 1:
                 for stem in group:
                     self.report(
                         stems[stem][0], 1, "4.1.b", ", ".join(sorted(group))
                     )
+
+    def check_sources(self, paths: list[pathlib.Path]) -> None:
+        """Check the main() convention and each source's own header."""
         headers = {path.stem: path for path in paths if path.suffix == ".h"}
         for path in paths:
             if path.suffix != ".c":
@@ -764,14 +920,33 @@ class Checker:
             ):
                 self.report(path, 1, "4.3.c", header.name)
 
+    def check_modules(self, paths: list[pathlib.Path]) -> None:
+        """Check module names, headers and the main() convention."""
+        self.check_module_names(paths)
+        self.check_sources(paths)
 
-def read(path):
+    def check_file(self, path: pathlib.Path) -> None:
+        """Check every rule that concerns one file only."""
+        text = read(path)
+        code, comments = split_comments(text)
+        original, _ = split_comments(text, keep_literals=True)
+        tokens, directives = tokenize(code, original)
+        self.check_text(path, text)
+        self.check_comments(path, comments)
+        self.check_includes(path, directives)
+        if path.suffix == ".h":
+            self.check_guard(path, directives, text)
+        self.check_tokens(path, tokens)
+        self.check_casts(path, tokens, text)
+
+
+def read(path: pathlib.Path) -> str:
     """Read a file as text, keeping every character."""
     return (ROOT / path).read_bytes().decode("utf-8", errors="replace")
 
 
-def default_paths():
-    """C files known to git under the source directories."""
+def default_paths() -> list[pathlib.Path]:
+    """Return the C files known to git under the source directories."""
     output = subprocess.run(
         [
             "git",
@@ -796,20 +971,31 @@ def default_paths():
     ]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def list_rules() -> None:
+    """Print the checked rules and the exemptions."""
+    for rule, text in RULES.items():
+        print(f"BARR {rule}: {text}")
+    for rule, pattern, deviation in EXEMPTIONS:
+        print(f"exempt: BARR {rule} for {pattern} ({deviation})")
+
+
+def parse_arguments() -> Options:
+    """Parse the command line; exit with status 2 when it is invalid."""
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument(
         "--list-rules",
         action="store_true",
         help="print the checked rules and exemptions",
     )
     parser.add_argument("files", nargs="*", type=pathlib.Path)
-    options = parser.parse_args()
+    return parser.parse_args(namespace=Options())
+
+
+def main() -> int:
+    """Check the files given, or every C file; return the exit status."""
+    options = parse_arguments()
     if options.list_rules:
-        for rule, text in RULES.items():
-            print(f"BARR {rule}: {text}")
-        for rule, pattern, deviation in EXEMPTIONS:
-            print(f"exempt: BARR {rule} for {pattern} ({deviation})")
+        list_rules()
         return 0
 
     paths = default_paths()
@@ -822,15 +1008,7 @@ def main():
         selected = paths
     checker = Checker()
     for path in selected:
-        text = read(path)
-        code, comments = split_comments(text)
-        original, _ = split_comments(text, keep_literals=True)
-        tokens, directives = tokenize(code, original)
-        checker.check_text(path, text)
-        checker.check_comments(path, comments)
-        checker.check_directives(path, directives, path.suffix == ".h", text)
-        checker.check_tokens(path, tokens)
-        checker.check_casts(path, tokens, text)
+        checker.check_file(path)
     # Module rules need every module, even when only some files changed.
     checker.check_modules(paths)
     findings = sorted(set(checker.findings))

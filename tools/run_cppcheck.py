@@ -27,6 +27,7 @@ reason. The exit status is 1 when cppcheck reports anything.
 """
 
 import argparse
+import dataclasses
 import json
 import os
 import pathlib
@@ -34,22 +35,62 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from typing import TypedDict
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SUPPRESSIONS = ROOT / "tools" / "analysis" / "cppcheck_suppressions.txt"
 LIBRARY_DIRS = ("src",)
 PROGRAM_DIRS = ("test", "bench", "example")
 TEMPLATE = "{file}:{line}:{column}: {severity}: {id}: {message}"
+# The fields of a "#define NAME VALUE" line of the compiler's output.
+DEFINE_NAME = 1
+DEFINE_VALUE = 2
+DESCRIPTION = (__doc__ or "").partition("\n")[0]
 
 
-def arguments_of(entry):
+class Command(TypedDict, total=False):
+    """How a compilation database entry gives the compiler arguments."""
+
+    arguments: list[str]
+    command: str
+
+
+class Entry(Command):
+    """An entry of compile_commands.json."""
+
+    directory: str
+    file: str
+
+
+# The predefined macros of each compiler and machine options.
+MacroCache = dict[tuple[str, ...], dict[str, str]]
+
+
+@dataclasses.dataclass(frozen=True)
+class Group:
+    """Sources that cppcheck checks together, with their extra options."""
+
+    name: str
+    entries: list[Entry]
+    extra: list[str]
+
+
+class Options(argparse.Namespace):
+    """The parsed command line."""
+
+    build_dir: pathlib.Path
+    sarif: pathlib.Path | None
+    jobs: int
+
+
+def arguments_of(entry: Command) -> list[str]:
     """Return the compiler arguments of a compile_commands.json entry."""
     if "arguments" in entry:
         return list(entry["arguments"])
     return shlex.split(entry["command"])
 
 
-def area_of(path):
+def area_of(path: str) -> str | None:
     """Return the top-level source directory of a file, or None."""
     try:
         relative = pathlib.Path(path).resolve().relative_to(ROOT)
@@ -58,9 +99,9 @@ def area_of(path):
     return relative.parts[0] if relative.parts else None
 
 
-def select_entries(database):
+def select_entries(database: list[Entry]) -> list[Entry]:
     """Keep one entry per source: the one without test-only definitions."""
-    chosen = {}
+    chosen: dict[str, tuple[Entry, bool]] = {}
     for entry in database:
         path = str(pathlib.Path(entry["directory"], entry["file"]).resolve())
         forced = any(
@@ -68,11 +109,13 @@ def select_entries(database):
             for argument in arguments_of(entry)
         )
         if path not in chosen or (chosen[path][1] and not forced):
-            chosen[path] = (dict(entry, file=path), forced)
+            selected = entry.copy()
+            selected["file"] = path
+            chosen[path] = (selected, forced)
     return [entry for entry, _ in chosen.values()]
 
 
-def machine_options(arguments):
+def machine_options(arguments: list[str]) -> tuple[str, ...]:
     """Return the options that select the target and its instructions."""
     return tuple(
         argument
@@ -81,7 +124,23 @@ def machine_options(arguments):
     )
 
 
-def compiler_macros(arguments, cache):
+def parse_macros(output: str) -> dict[str, str]:
+    """Return the object-like macros of the compiler's -dM output."""
+    macros = {}
+    for line in output.splitlines():
+        parts = line.split(" ", DEFINE_VALUE)
+        if (
+            len(parts) > DEFINE_NAME
+            and parts[0] == "#define"
+            and "(" not in parts[DEFINE_NAME]
+        ):
+            macros[parts[DEFINE_NAME]] = (
+                parts[DEFINE_VALUE] if len(parts) > DEFINE_VALUE else ""
+            )
+    return macros
+
+
+def compiler_macros(arguments: list[str], cache: MacroCache) -> dict[str, str]:
     """Return the object-like macros that the compiler predefines."""
     key = (arguments[0], *machine_options(arguments))
     if key not in cache:
@@ -89,22 +148,15 @@ def compiler_macros(arguments, cache):
         result = subprocess.run(
             command, check=True, capture_output=True, text=True
         )
-        macros = {}
-        for line in result.stdout.splitlines():
-            parts = line.split(" ", 2)
-            if (
-                len(parts) >= 2
-                and parts[0] == "#define"
-                and "(" not in parts[1]
-            ):
-                macros[parts[1]] = parts[2] if len(parts) == 3 else ""
-        cache[key] = macros
+        cache[key] = parse_macros(result.stdout)
     return cache[key]
 
 
-def add_target_macros(entries, output):
+def add_target_macros(
+    entries: list[Entry], output: pathlib.Path
+) -> list[Entry]:
     """Write the baseline macros; add each entry's extra ones as -D."""
-    cache = {}
+    cache: MacroCache = {}
     core = [
         entry
         for entry in entries
@@ -126,20 +178,19 @@ def add_target_macros(entries, output):
             for name, value in macros.items()
             if baseline.get(name) != value
         ]
-        entry = {
-            key: value for key, value in entry.items() if key != "command"
-        }
-        entry["arguments"] = [*arguments, *extra]
-        adjusted.append(entry)
+        updated = entry.copy()
+        updated.pop("command", None)
+        updated["arguments"] = [*arguments, *extra]
+        adjusted.append(updated)
     return adjusted
 
 
-def run_cppcheck(entries, work, name, extra, jobs, sarif):
-    """Check the entries; return the number of findings."""
-    database = work / f"{name}.json"
-    database.write_text(json.dumps(entries, indent=1), encoding="utf-8")
-    cache = work / f"{name}-cache"
-    cache.mkdir(exist_ok=True)
+def cppcheck_command(
+    group: Group, work: pathlib.Path, jobs: int, sarif: pathlib.Path | None
+) -> list[str]:
+    """Return the cppcheck command line that checks a group."""
+    database = work / f"{group.name}.json"
+    cache = work / f"{group.name}-cache"
     command = [
         "cppcheck",
         f"--project={database}",
@@ -154,31 +205,58 @@ def run_cppcheck(entries, work, name, extra, jobs, sarif):
         f"--cppcheck-build-dir={cache}",
         f"-j{jobs}",
         "--quiet",
-        *extra,
+        *group.extra,
     ]
     if sarif is not None:
         command += ["--output-format=sarif", f"--output-file={sarif}"]
     else:
         command.append(f"--template={TEMPLATE}")
-    result = subprocess.run(command, capture_output=True, text=True)
-    report = sarif.read_text(encoding="utf-8") if sarif else result.stderr
+    return command
+
+
+def count_findings(
+    result: subprocess.CompletedProcess[str], sarif: pathlib.Path | None
+) -> int:
+    """Count the findings of a cppcheck run; echo a text report.
+
+    A failed run that reports nothing counts as one finding, and its
+    output is echoed instead.
+    """
     if sarif is not None:
+        report = json.loads(sarif.read_text(encoding="utf-8"))
         findings = sum(
-            len(run.get("results", []))
-            for run in json.loads(report).get("runs", [])
+            len(run.get("results", [])) for run in report.get("runs", [])
         )
     else:
-        findings = len([line for line in report.splitlines() if line])
-        sys.stderr.write(report)
+        findings = len([line for line in result.stderr.splitlines() if line])
+        sys.stderr.write(result.stderr)
     if result.returncode != 0 and findings == 0:
         sys.stderr.write(result.stdout + result.stderr)
         findings = 1
-    print(f"{name}: {len(entries)} files, {findings} findings")
     return findings
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def run_cppcheck(
+    group: Group, work: pathlib.Path, jobs: int, sarif: pathlib.Path | None
+) -> int:
+    """Check the entries of a group; return the number of findings."""
+    database = work / f"{group.name}.json"
+    database.write_text(json.dumps(group.entries, indent=1), encoding="utf-8")
+    (work / f"{group.name}-cache").mkdir(exist_ok=True)
+    result = subprocess.run(
+        cppcheck_command(group, work, jobs, sarif),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    findings = count_findings(result, sarif)
+    print(f"{group.name}: {len(group.entries)} files, {findings} findings")
+    return findings
+
+
+def parse_arguments() -> tuple[argparse.ArgumentParser, Options]:
+    """Parse the command line; exit with status 2 when it is invalid."""
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("build_dir", type=pathlib.Path)
     parser.add_argument(
         "--sarif",
@@ -187,8 +265,21 @@ def main():
         "FILE-programs.sarif instead of text",
     )
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
-    options = parser.parse_args()
+    return parser, parser.parse_args(namespace=Options())
 
+
+def sarif_path(options: Options, name: str) -> pathlib.Path | None:
+    """Return the SARIF report of a group, or None for a text report."""
+    if options.sarif is None:
+        return None
+    return options.sarif.with_name(
+        f"{options.sarif.stem}-{name}.sarif"
+    ).resolve()
+
+
+def main() -> int:
+    """Check the sources of the build; return the exit status."""
+    parser, options = parse_arguments()
     database_path = options.build_dir / "compile_commands.json"
     if not database_path.is_file():
         parser.error(
@@ -207,22 +298,21 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="cppcheck-") as directory:
         work = pathlib.Path(directory)
-        library = add_target_macros(library, work / "predefined.h")
-        findings = 0
-        for name, selected, extra in (
-            ("library", library, ["--addon=misra"]),
-            ("programs", programs, []),
-        ):
-            if not selected:
-                continue
-            sarif = None
-            if options.sarif is not None:
-                sarif = options.sarif.with_name(
-                    f"{options.sarif.stem}-{name}.sarif"
-                ).resolve()
-            findings += run_cppcheck(
-                selected, work, name, extra, options.jobs, sarif
+        groups = (
+            Group(
+                "library",
+                add_target_macros(library, work / "predefined.h"),
+                ["--addon=misra"],
+            ),
+            Group("programs", programs, []),
+        )
+        findings = sum(
+            run_cppcheck(
+                group, work, options.jobs, sarif_path(options, group.name)
             )
+            for group in groups
+            if group.entries
+        )
     return 1 if findings else 0
 
 

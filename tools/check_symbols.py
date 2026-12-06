@@ -24,6 +24,7 @@ architecture; GNU nm and readelf are used otherwise.
 """
 
 import argparse
+import dataclasses
 import pathlib
 import re
 import shutil
@@ -43,9 +44,36 @@ INTERNAL_PREFIXES = (
     "sve2_xxh3_",
     "rvv_xxh3_",
 )
+# A symbol line of nm's POSIX format starts with the name and the type.
+SYMBOL_FIELDS = 2
+DESCRIPTION = (__doc__ or "").partition("\n")[0]
 
 
-def tool(preferred, fallback, given):
+class Options(argparse.Namespace):
+    """The parsed command line."""
+
+    nm: str | None
+    readelf: str | None
+    libraries: list[pathlib.Path]
+
+
+@dataclasses.dataclass(frozen=True)
+class Binutils:
+    """The programs that read the libraries."""
+
+    nm: str
+    readelf: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Interface:
+    """The public functions and the version nodes of the script."""
+
+    functions: frozenset[str]
+    nodes: frozenset[str]
+
+
+def tool(preferred: str, fallback: str, given: str | None) -> str:
     """Return the given tool, else the first one found on the PATH."""
     if given:
         return given
@@ -55,9 +83,9 @@ def tool(preferred, fallback, given):
     sys.exit(f"check_symbols: neither {preferred} nor {fallback} found")
 
 
-def header_functions():
-    """Names of the functions declared by the public headers."""
-    names = set()
+def header_functions() -> set[str]:
+    """Return the names of the functions declared by the public headers."""
+    names: set[str] = set()
     for header in HEADERS:
         text = re.sub(
             r"/\*.*?\*/",
@@ -69,8 +97,8 @@ def header_functions():
     return names
 
 
-def script_names():
-    """Global names and version nodes of the version script."""
+def script_names() -> tuple[set[str], set[str]]:
+    """Return the global names and the version nodes of the script."""
     text = re.sub(
         r"/\*.*?\*/", " ", VERSION_SCRIPT.read_text("utf-8"), flags=re.DOTALL
     )
@@ -82,42 +110,30 @@ def script_names():
     return names, set(nodes)
 
 
-def defined_symbols(nm, library, dynamic):
+def defined_symbols(
+    nm: str, library: pathlib.Path, *, dynamic: bool
+) -> dict[str, str]:
     """Map each defined external symbol of a library to its version."""
     command = [nm, "--defined-only", "--extern-only", "--format=posix"]
     if dynamic:
         command.append("--dynamic")
     output = subprocess.run(
-        command + [str(library)], check=True, capture_output=True, text=True
+        [*command, str(library)], check=True, capture_output=True, text=True
     ).stdout
     symbols = {}
     for line in output.splitlines():
         fields = line.split()
-        if len(fields) < 2 or line.endswith(":"):
+        if len(fields) < SYMBOL_FIELDS or line.endswith(":"):
             continue
         name, _, version = fields[0].partition("@")
         symbols[name] = version.lstrip("@")
     return symbols
 
 
-def check_shared(nm, readelf, library, api, nodes, major):
-    """Return the problems of a shared library."""
-    problems = []
-    symbols = defined_symbols(nm, library, dynamic=True)
-    exported = {
-        name
-        for name in symbols
-        if not name.startswith("_") and name not in nodes
-    }
-    for name in sorted(exported - api):
-        problems.append(f"{library.name}: exports {name}, not in the API")
-    for name in sorted(api - exported):
-        problems.append(f"{library.name}: does not export {name}")
-    for name in sorted(exported & api):
-        if symbols[name] not in nodes:
-            problems.append(
-                f"{library.name}: {name} has version {symbols[name] or 'none'}"
-            )
+def soname_problem(
+    readelf: str, library: pathlib.Path, major: str
+) -> str | None:
+    """Return a problem unless the SONAME is libxxh3.so.<major>."""
     dynamic = subprocess.run(
         [readelf, "--dynamic", str(library)],
         check=True,
@@ -127,63 +143,119 @@ def check_shared(nm, readelf, library, api, nodes, major):
     soname = re.search(r"\(SONAME\)\s+Library soname: \[([^\]]+)\]", dynamic)
     wanted = f"libxxh3.so.{major}"
     if soname is None or soname.group(1) != wanted:
-        problems.append(
+        return (
             f"{library.name}: SONAME is "
             f"{soname.group(1) if soname else 'missing'}, "
             f"expected {wanted}"
         )
-    return problems
+    return None
 
 
-def check_static(nm, library, api):
-    """Return the problems of a static library."""
-    problems = []
-    symbols = defined_symbols(nm, library, dynamic=False)
-    for name in sorted(api - set(symbols)):
-        problems.append(f"{library.name}: does not define {name}")
-    for name in sorted(symbols):
-        # Reserved names belong to the compiler, such as the i686 PIC
-        # thunks __x86.get_pc_thunk.*.
-        if not name.startswith(INTERNAL_PREFIXES + ("_",)):
-            problems.append(
-                f"{library.name}: external name {name} lacks a libxxh3 prefix"
-            )
-    return problems
-
-
-def major_version():
-    """XXH3_VERSION_MAJOR from the public header."""
-    text = (ROOT / "inc" / "libxxh3" / "xxh3.h").read_text("utf-8")
-    return re.search(r"#define XXH3_VERSION_MAJOR \(([0-9]+)U\)", text).group(
-        1
+def check_shared(
+    tools: Binutils,
+    library: pathlib.Path,
+    interface: Interface,
+    major: str,
+) -> list[str]:
+    """Return the problems of a shared library."""
+    api = interface.functions
+    symbols = defined_symbols(tools.nm, library, dynamic=True)
+    exported = {
+        name
+        for name in symbols
+        if not name.startswith("_") and name not in interface.nodes
+    }
+    problems = [
+        f"{library.name}: exports {name}, not in the API"
+        for name in sorted(exported - api)
+    ]
+    problems.extend(
+        f"{library.name}: does not export {name}"
+        for name in sorted(api - exported)
     )
+    problems.extend(
+        f"{library.name}: {name} has version {symbols[name] or 'none'}"
+        for name in sorted(exported & api)
+        if symbols[name] not in interface.nodes
+    )
+    soname = soname_problem(tools.readelf, library, major)
+    if soname is not None:
+        problems.append(soname)
+    return problems
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def check_static(
+    nm: str, library: pathlib.Path, api: frozenset[str]
+) -> list[str]:
+    """Return the problems of a static library."""
+    symbols = defined_symbols(nm, library, dynamic=False)
+    problems = [
+        f"{library.name}: does not define {name}"
+        for name in sorted(api - set(symbols))
+    ]
+    # Reserved names belong to the compiler, such as the i686 PIC thunks
+    # __x86.get_pc_thunk.*.
+    problems.extend(
+        f"{library.name}: external name {name} lacks a libxxh3 prefix"
+        for name in sorted(symbols)
+        if not name.startswith((*INTERNAL_PREFIXES, "_"))
+    )
+    return problems
+
+
+def major_version() -> str:
+    """Return XXH3_VERSION_MAJOR from the public header.
+
+    Raise LookupError when the header does not define it.
+    """
+    text = (ROOT / "inc" / "libxxh3" / "xxh3.h").read_text("utf-8")
+    match = re.search(r"#define XXH3_VERSION_MAJOR \(([0-9]+)U\)", text)
+    if match is None:
+        raise LookupError("XXH3_VERSION_MAJOR is not defined in xxh3.h")
+    return match.group(1)
+
+
+def check_library(
+    tools: Binutils, library: pathlib.Path, interface: Interface
+) -> list[str]:
+    """Return the problems of a static or shared library."""
+    if library.suffix == ".a":
+        return check_static(tools.nm, library, interface.functions)
+    if ".so" in library.suffixes:
+        return check_shared(tools, library, interface, major_version())
+    return [f"{library}: neither .a nor .so"]
+
+
+def parse_arguments() -> Options:
+    """Parse the command line; exit with status 2 when it is invalid."""
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--nm")
     parser.add_argument("--readelf")
     parser.add_argument("libraries", nargs="+", type=pathlib.Path)
-    options = parser.parse_args()
-    nm = tool("llvm-nm", "nm", options.nm)
-    readelf = tool("llvm-readelf", "readelf", options.readelf)
+    return parser.parse_args(namespace=Options())
+
+
+def main() -> int:
+    """Check the libraries given on the command line; return the status."""
+    options = parse_arguments()
+    tools = Binutils(
+        nm=tool("llvm-nm", "nm", options.nm),
+        readelf=tool("llvm-readelf", "readelf", options.readelf),
+    )
 
     api = header_functions()
     names, nodes = script_names()
-    problems = []
-    for name in sorted(api - names):
-        problems.append(f"libxxh3.map: {name} is declared but not exported")
-    for name in sorted(names - api):
-        problems.append(f"libxxh3.map: {name} is exported but not declared")
+    problems = [
+        f"libxxh3.map: {name} is declared but not exported"
+        for name in sorted(api - names)
+    ]
+    problems.extend(
+        f"libxxh3.map: {name} is exported but not declared"
+        for name in sorted(names - api)
+    )
+    interface = Interface(frozenset(api), frozenset(nodes))
     for library in options.libraries:
-        if library.suffix == ".a":
-            problems += check_static(nm, library, api)
-        elif ".so" in library.suffixes:
-            problems += check_shared(
-                nm, readelf, library, api, nodes, major_version()
-            )
-        else:
-            problems.append(f"{library}: neither .a nor .so")
+        problems += check_library(tools, library, interface)
     for problem in problems:
         print(f"check_symbols: {problem}", file=sys.stderr)
     print(

@@ -63,6 +63,10 @@ SCOPES = (
     "x86",
 )
 HEADER_LIMIT = 72
+# The header and the blank line that follows it; a body or footers start
+# after them.
+HEADER_LINES = 2
+SHORT_HASH = 12
 HEADER = re.compile(
     r"(?P<type>[a-z]+)(?:\((?P<scope>[^()]*)\))?"
     r"(?P<breaking>!)?: (?P<subject>.*)"
@@ -72,9 +76,18 @@ FOOTER = re.compile(
     r"(?:: | #)"
 )
 SCISSORS = "# ------------------------ >8 ------------------------"
+DESCRIPTION = (__doc__ or "").partition("\n")[0]
 
 
-def clean(message):
+class Options(argparse.Namespace):
+    """The parsed command line."""
+
+    message_file: pathlib.Path | None
+    signatures: bool
+    ranges: list[str]
+
+
+def clean(message: str) -> list[str]:
     """Remove git's comment lines and everything below the scissors."""
     lines = []
     for line in message.splitlines():
@@ -89,16 +102,9 @@ def clean(message):
     return lines
 
 
-def check_message(message):
-    """Return the problems of one commit message."""
-    lines = clean(message)
-    if not lines:
-        return ["empty message"]
+def header_problems(header: str, match: re.Match[str]) -> list[str]:
+    """Return the problems of a header that has the expected shape."""
     problems = []
-    header = lines[0]
-    match = HEADER.fullmatch(header)
-    if match is None:
-        return [f"header is not 'type(scope)!: subject': {header!r}"]
     if match["type"] not in TYPES:
         problems.append(
             f"unknown type {match['type']!r}; use one of " + ", ".join(TYPES)
@@ -120,62 +126,99 @@ def check_message(message):
         )
     if re.match(r"(fixup|squash|amend)!", header):
         problems.append("fixup, squash and amend commits must be squashed")
-    if len(lines) > 1 and lines[1]:
-        problems.append("the header must be followed by a blank line")
-
-    # Footers form the last paragraph when every line of it starts with
-    # a token; a breaking-change footer must use the exact upper case.
-    paragraphs = "\n".join(lines[1:]).strip("\n").split("\n\n")
-    last = paragraphs[-1].splitlines() if len(lines) > 2 else []
-    for line in last:
-        if re.match(
-            r"breaking[ -]change", line, re.IGNORECASE
-        ) and not re.match(r"BREAKING[ -]CHANGE: \S", line):
-            problems.append(f"malformed breaking-change footer: {line!r}")
-    if last and FOOTER.match(last[0]):
-        for line in last:
-            if not FOOTER.match(line) and not line.startswith(" "):
-                problems.append(f"footer line without a token: {line!r}")
     return problems
 
 
-def git(*arguments, check=True):
+def footer_problems(lines: list[str]) -> list[str]:
+    """Return the problems of the footers of a cleaned message.
+
+    Footers form the last paragraph when its first line starts with a
+    token; a breaking-change footer must use the exact upper case.
+    """
+    paragraphs = "\n".join(lines[1:]).strip("\n").split("\n\n")
+    last = paragraphs[-1].splitlines() if len(lines) > HEADER_LINES else []
+    problems = [
+        f"malformed breaking-change footer: {line!r}"
+        for line in last
+        if re.match(r"breaking[ -]change", line, re.IGNORECASE)
+        and not re.match(r"BREAKING[ -]CHANGE: \S", line)
+    ]
+    if last and FOOTER.match(last[0]):
+        problems.extend(
+            f"footer line without a token: {line!r}"
+            for line in last
+            if not FOOTER.match(line) and not line.startswith(" ")
+        )
+    return problems
+
+
+def check_message(message: str) -> list[str]:
+    """Return the problems of one commit message."""
+    lines = clean(message)
+    if not lines:
+        return ["empty message"]
+    header = lines[0]
+    match = HEADER.fullmatch(header)
+    if match is None:
+        return [f"header is not 'type(scope)!: subject': {header!r}"]
+    problems = header_problems(header, match)
+    if len(lines) > 1 and lines[1]:
+        problems.append("the header must be followed by a blank line")
+    problems.extend(footer_problems(lines))
+    return problems
+
+
+def git(*arguments: str) -> str:
     """Run git in the repository and return its standard output."""
+    return subprocess.run(
+        ["git", *arguments],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def git_succeeds(*arguments: str) -> bool:
+    """Run git in the repository; tell whether it exited with status 0."""
     result = subprocess.run(
         ["git", *arguments],
         cwd=ROOT,
-        check=check,
+        check=False,
         capture_output=True,
         text=True,
     )
-    return result.stdout if check else result
+    return result.returncode == 0
 
 
-def check_range(revision_range, signatures):
+def has_allowed_signature(commit: str) -> bool:
+    """Tell whether a key of .github/allowed_signers signed commit."""
+    return git_succeeds(
+        "-c",
+        "gpg.ssh.allowedSignersFile=" + str(ALLOWED_SIGNERS),
+        "verify-commit",
+        commit,
+    )
+
+
+def check_range(revision_range: str, *, signatures: bool) -> list[str]:
     """Return the problems of every commit in a revision range."""
-    problems = []
+    problems: list[str] = []
     commits = git("rev-list", "--reverse", revision_range).split()
     merges = set(git("rev-list", "--merges", revision_range).split())
     for commit in commits:
-        short = commit[:12]
+        short = commit[:SHORT_HASH]
         message = git("log", "-1", "--format=%B", commit)
-        for problem in check_message(message):
-            problems.append(f"{short}: {problem}")
+        problems.extend(
+            f"{short}: {problem}" for problem in check_message(message)
+        )
         if commit in merges:
             problems.append(f"{short}: merge commit; history must be linear")
-        if signatures:
-            result = git(
-                "-c",
-                "gpg.ssh.allowedSignersFile=" + str(ALLOWED_SIGNERS),
-                "verify-commit",
-                commit,
-                check=False,
+        if signatures and not has_allowed_signature(commit):
+            problems.append(
+                f"{short}: no valid signature from a key of "
+                ".github/allowed_signers"
             )
-            if result.returncode != 0:
-                problems.append(
-                    f"{short}: no valid signature from a key of "
-                    ".github/allowed_signers"
-                )
     print(
         f"check_commits: {len(commits)} commits in {revision_range}",
         file=sys.stderr,
@@ -183,8 +226,9 @@ def check_range(revision_range, signatures):
     return problems
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def parse_arguments() -> Options:
+    """Parse the command line; exit with status 2 when it is invalid."""
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument(
         "--message-file",
         type=pathlib.Path,
@@ -198,17 +242,24 @@ def main():
     parser.add_argument(
         "ranges", nargs="*", help="revision ranges, such as origin/main..HEAD"
     )
-    options = parser.parse_args()
+    options = parser.parse_args(namespace=Options())
     if (options.message_file is None) == (not options.ranges):
         parser.error("give either --message-file or revision ranges")
+    return options
 
+
+def main() -> int:
+    """Check the message file or the ranges; return the exit status."""
+    options = parse_arguments()
     if options.message_file is not None:
         message = options.message_file.read_text(encoding="utf-8")
         problems = check_message(message)
     else:
         problems = []
         for revision_range in options.ranges:
-            problems += check_range(revision_range, options.signatures)
+            problems += check_range(
+                revision_range, signatures=options.signatures
+            )
     for problem in problems:
         print(f"check_commits: {problem}", file=sys.stderr)
     if problems and options.message_file is not None:
