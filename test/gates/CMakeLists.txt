@@ -114,7 +114,7 @@ endif()
 if("misra" IN_LIST XXH3_GATES)
     xxh3_require_compile_commands(misra)
     find_program(XXH3_CPPCHECK NAMES cppcheck REQUIRED)
-    foreach(fixture compliant.c misra_faults.c)
+    foreach(fixture compliant.c misra_faults.c misra_bitint.c)
         xxh3_add_gate_test(
             misra
             ${fixture}

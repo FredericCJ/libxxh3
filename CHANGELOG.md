@@ -64,6 +64,13 @@ shared library together with the layout of the public types, among them
 
 ### Fixed
 
+- The compliance records said that cppcheck checks the essential-type and
+  shift rules (MISRA C:2025 Rules 10.1 to 10.8 and 12.2, and the BARR-C
+  and CERT C rules that rely on them) everywhere. It analyses no
+  expression with an `unsigned _BitInt(N)` operand; a new gate test shows
+  it. For those operands, the records now name the compiler warnings,
+  sanitizer and review that check them, and list every MISRA guideline
+  applied to C23 by analogy.
 - The binary packages and the documentation of a release candidate carry
   its full version, such as `1.1.0-rc.1`, in their names and contents:
   they used to say `1.1.0`.

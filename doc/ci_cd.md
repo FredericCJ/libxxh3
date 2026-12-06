@@ -141,9 +141,9 @@ also accept a compliant twin with none.
 | --- | --- | --- | --- |
 | `format` | Static analysis | `clang-format --dry-run -Werror` | `format_faults.c`: pointer spacing, brace placement, a space before a semicolon |
 | `style` | Static analysis | `tools/check_style.py` | `style_faults.c`: a cast without a comment, `continue`, a tab |
-| `warnings` | Static analysis | The compiler, with the options and warnings of the library | `warning_faults.c`: a cast that drops `const`, a signed value added to an unsigned one, a function without a prototype |
+| `warnings` | Static analysis | The compiler, with the options and warnings of the library | `warning_faults.c`: a cast that drops `const`, a signed value added to an unsigned `size_t` and to an `unsigned _BitInt(64)`, a function without a prototype |
 | `tidy` | Static analysis | clang-tidy, with `.clang-tidy` and the options of the library | `tidy_faults.c`: a name in the wrong case, the same operand on both sides of `&&`, a loop body without braces |
-| `misra` | Static analysis | cppcheck with the MISRA addon, through `tools/run_cppcheck.py`, together with the library sources and `caller_main.c` | `misra_faults.c`: MISRA C:2012 Rules 15.5, 15.6 and 17.8 |
+| `misra` | Static analysis | cppcheck with the MISRA addon, through `tools/run_cppcheck.py`, together with the library sources and `caller_main.c` | `misra_faults.c`: MISRA C:2012 Rules 15.5, 15.6 and 17.8. `misra_bitint.c` records a limit: Rules 10.4 and 12.2 broken on `unsigned long long` operands are reported, and the same faults on `unsigned _BitInt(64)` operands are not, since cppcheck analyses no expression with a `_BitInt` operand |
 | `docs` | Documentation | Doxygen, with the Doxyfile of the build | `doc_faults.h`: an undocumented parameter, a description of a parameter that does not exist, an undocumented function |
 | `commit` | Static analysis | `tools/check_commits.py`, as the commit-msg hook runs it | `commit_faults.txt`: unknown type and scope, a final period, no blank line after the header, a malformed breaking-change footer |
 

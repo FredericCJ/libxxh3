@@ -84,7 +84,7 @@ the notes name it.
 | EXP43-C | No undefined behaviour with `restrict` pointers | CP (8.14) | Compliant (not used) | No `restrict`. |
 | EXP44-C | No reliance on side effects in `sizeof`, `alignof` or generic selections | CP (13.6) | Compliant |  |
 | EXP45-C | No assignments in selection statements | CC, CP (13.4) | Compliant |  |
-| EXP46-C | No bitwise operator on Boolean-like operands | CP (10.1) | Compliant |  |
+| EXP46-C | No bitwise operator on Boolean-like operands | CP (10.1), RV | Compliant | cppcheck does not check `_BitInt` operands: see *C23 adaptations* in the [MISRA plan](misra_c2025.md). |
 | FIO30-C | User input is kept out of format strings | CC | Compliant | Every format is a literal (`-Wformat=2`). |
 | FIO32-C | No file operations on devices | RV | Compliant (not used) | Not used. |
 | FIO34-C | Characters read are distinguished from `EOF` | RV | Compliant (not used) | No character input. |
@@ -104,10 +104,10 @@ the notes name it.
 | FLP36-C | Integer to floating-point conversions keep precision | RV | Compliant (not used) | No floating point. |
 | FLP37-C | No comparison of floating-point object representations | RV | Compliant (not used) | No floating point. |
 | INT30-C | Unsigned operations do not wrap | RV, RT | Compliant | Hash arithmetic and the total stream length are modulo 2^64 by design (exception INT30-C-EX1), as documented on `xxh3_u64_t`. Buffer lengths are compared with the remaining room, so they cannot wrap. |
-| INT31-C | Integer conversions lose or misinterpret no data | CC, CP (10.3) | Compliant | `-Wconversion`, `-Wsign-conversion`. |
-| INT32-C | Signed operations do not overflow | CP (10.1), RT | Compliant | No signed arithmetic in the library; UndefinedBehaviorSanitizer. |
+| INT31-C | Integer conversions lose or misinterpret no data | CC, CP (10.3), RV | Compliant | `-Wconversion`, `-Wsign-conversion`. cppcheck does not check `_BitInt` operands: see *C23 adaptations* in the [MISRA plan](misra_c2025.md). |
+| INT32-C | Signed operations do not overflow | CP (10.1), RT, RV | Compliant | No signed arithmetic in the library; UndefinedBehaviorSanitizer. cppcheck does not check `_BitInt` operands: see *C23 adaptations* in the [MISRA plan](misra_c2025.md). |
 | INT33-C | No division or remainder by zero | RV, RT | Compliant | Library divisors are non-zero constants; the benchmark checks its divisor. |
-| INT34-C | Shift amounts are within the operand width | CP (12.2), RT | Compliant | Rotation distances are constants below 64. |
+| INT34-C | Shift amounts are within the operand width | CP (12.2), RT, RV | Compliant | Rotation distances are constants below 64. cppcheck does not check `_BitInt` operands: see *C23 adaptations* in the [MISRA plan](misra_c2025.md). |
 | INT35-C | Integer precisions are computed correctly | RV | Compliant | Exact-width `unsigned _BitInt(N)` types. |
 | INT36-C | No conversions between pointers and integers | CP (11.4) | Compliant (not used) | Not used. |
 | MEM30-C | Freed memory is not accessed | RT | Compliant | Host programs only; AddressSanitizer and Valgrind. |

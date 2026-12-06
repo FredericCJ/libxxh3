@@ -48,7 +48,10 @@ the reference for the exact wording.
 The tools of CC, CP, CT and ST are themselves tested in CI. Each one must
 report the faults seeded into a fixture of `test/gates/`, with exactly the
 expected diagnostics, and nothing on a compliant twin; for CP, the fixture
-breaks Rules 15.5, 15.6 and 17.8. These gate tests show that each tool runs
+breaks Rules 15.5, 15.6 and 17.8. A second CP fixture records a limit of
+the tool: it breaks Rules 10.4 and 12.2 on `unsigned _BitInt(64)`
+operands, which cppcheck does not report, and on `unsigned long long`
+ones, which it reports (see *C23 adaptations*). These gate tests show that each tool runs
 with its configuration; they do not qualify the tool (see the "Gate tests"
 section of `doc/ci_cd.md`).
 
@@ -93,6 +96,24 @@ analysis cannot see it. Each one is written, with its reason, in
 All other suppressions are inline, and each one names a deviation:
 - Rule 11.5 in `src/xxh3_core.h` (DEV-04);
 - Rule 8.9 in `src/xxh3_core.c` (DEV-08).
+
+## C23 adaptations
+
+MISRA C:2025 addresses C90 to C18 (deviation DEV-01). The guidelines below
+meet a C23 construct of the library, and are applied to it by analogy, as
+*Scope* states. For each one, the table says how it is applied, and which
+automatic checks see the C23 construct.
+
+| Guideline | C23 construct | Applied as | Automatic checks of the construct |
+| --- | --- | --- | --- |
+| Rule 1.1 | The C23 edition | Deviation DEV-01 | CC: `-std=c23` without extensions; `-pedantic-errors` in the portable builds |
+| Dir 1.1 | `unsigned _BitInt(N)` | Its padding bits and `BITINT_MAXWIDTH` are implementation-defined: see *Implementation-defined behaviour* | RT: big-endian s390x, 32-bit i686, and the limb multiplication that replaces `unsigned _BitInt(128)` |
+| Dir 4.6 | `unsigned _BitInt(N)` | A type of explicit width and signedness, like the `<stdint.h>` types; `xxh3_u64_t` and `xxh3_u32_t` name it (DEV-03) | None: review |
+| Dir 4.7, Rule 17.7 | `[[nodiscard]]` | Every function that returns a status code is `[[nodiscard]]` | CC: the compilers reject an unused status code |
+| Rule 10.1, Rule 10.3, Rule 10.4, Rule 10.5, Rule 10.6, Rule 10.7, Rule 10.8 | `unsigned _BitInt(N)`; `bool` | `unsigned _BitInt(N)` is essentially unsigned, of width N; `bool` is essentially Boolean | CP analyses no expression with a `_BitInt` operand, and reports nothing on them (gate fixture `test/gates/misra_bitint.c`). CC: `-Wconversion` and `-Wsign-conversion` report implicit conversions that may change a value or its sign, which covers part of Rules 10.3 and 10.4. The rest is review |
+| Rule 12.2 | `unsigned _BitInt(N)` | The shift amount is below N | CP does not check these shifts (gate fixture `test/gates/misra_bitint.c`). RT: UndefinedBehaviorSanitizer reports an out-of-range shift of an `unsigned _BitInt(N)`, on the paths that the tests run. Review: every shift amount is a constant or is masked below N |
+| Rule 14.4, Rule 16.7 | `bool`, `true`, `false` | Keywords of type `bool`, essentially Boolean like the `<stdbool.h>` macros of C99 | CP |
+| Rule 8.9 | `constexpr` | A `constexpr` object is a constant object; the specification constants are `constexpr` at file scope (DEV-08) | CP |
 
 ## Implementation-defined behaviour (Dir 1.1)
 
@@ -141,7 +162,7 @@ translation unit), Sys (system).
 
 | Guideline | Category | Analysis | Subject (paraphrased) | Enforcement | Status | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| Dir 1.1 | Required | — | Implementation-defined behaviour that affects the output is documented | RV | Compliant | See *Implementation-defined behaviour* below. |
+| Dir 1.1 | Required | — | Implementation-defined behaviour that affects the output is documented | RV | Compliant | See *Implementation-defined behaviour* below. C23: see *C23 adaptations*. |
 | Dir 1.2 | Advisory | — | Language extensions kept to a minimum | CP (1.2), RV | Deviation DEV-02 | Only in the SIMD kernels and the CPU query. |
 | Dir 2.1 | Required | — | Every source file compiles without errors | CC | Compliant |  |
 | Dir 3.1 | Required | — | Code is traceable to documented requirements | RV, RT | Compliant | Requirements: the xxHash specification v0.2.0 and the API contract of the public headers. |
@@ -150,8 +171,8 @@ translation unit), Sys (system).
 | Dir 4.3 | Required | — | Assembly language is encapsulated and isolated | RV | Compliant (not used) | No assembly language. |
 | Dir 4.4 | Advisory | — | No code is disabled by commenting it out | RV | Compliant |  |
 | Dir 4.5 | Advisory | — | Identifiers visible together are typographically distinct | CT, RV | Compliant |  |
-| Dir 4.6 | Advisory | — | Size- and signedness-specific typedefs replace basic numeric types | RV | Deviation DEV-02 | `unsigned long` and `int` results of `getauxval` and `prctl` only. |
-| Dir 4.7 | Required | — | Returned error information is tested | CC, CP (17.7) | Compliant | `[[nodiscard]]` on every status code. |
+| Dir 4.6 | Advisory | — | Size- and signedness-specific typedefs replace basic numeric types | RV | Deviation DEV-02 | `unsigned long` and `int` results of `getauxval` and `prctl` only. C23: see *C23 adaptations*. |
+| Dir 4.7 | Required | — | Returned error information is tested | CC, CP (17.7) | Compliant | `[[nodiscard]]` on every status code. C23: see *C23 adaptations*. |
 | Dir 4.8 | Advisory | — | Structures never dereferenced in a unit have hidden layouts | RV | Deviation DEV-05 | `xxh3_stream_t` is complete. |
 | Dir 4.9 | Advisory | — | Functions are preferred to function-like macros | ST, RV | Compliant | No function-like macro. |
 | Dir 4.10 | Required | — | Headers are protected against repeated inclusion | ST | Compliant |  |
@@ -163,7 +184,7 @@ translation unit), Sys (system).
 | Dir 5.1 | Required | — | No data races between threads | CT, RV | Compliant | No writable static storage; all state belongs to the caller. |
 | Dir 5.2 | Required | — | No deadlocks between threads | RV | Compliant (not used) | No locks. |
 | Dir 5.3 | Required | — | No dynamic thread creation | RV | Compliant (not used) | No threads. |
-| Rule 1.1 | Required | D, TU | Standard syntax, constraints and translation limits are respected | CC | Deviation DEV-01 | ISO C23, beyond the C11 scope of the guidelines. |
+| Rule 1.1 | Required | D, TU | Standard syntax, constraints and translation limits are respected | CC | Deviation DEV-01 | ISO C23, beyond the C11 scope of the guidelines. C23: see *C23 adaptations*. |
 | Rule 1.3 | Required | U, Sys | No undefined or critical unspecified behaviour | RT, GA, CT, CP | Compliant |  |
 | Rule 1.4 | Required | D, TU | No emergent language features | CP, RV | Compliant | No Annex K interface. |
 | Rule 1.5 | Required | U, Sys | No obsolescent language features | CC, CP, RV | Compliant |  |
@@ -206,7 +227,7 @@ translation unit), Sys (system).
 | Rule 8.6 | Required | D, Sys | Each external identifier has exactly one definition | CP, CC | Compliant |  |
 | Rule 8.7 | Advisory | D, Sys | Objects and functions used by one unit have internal linkage | CP | Compliant | Analysis-scope suppressions: see below. |
 | Rule 8.8 | Required | D, TU | Internal linkage is declared with `static` everywhere | CP | Compliant |  |
-| Rule 8.9 | Advisory | D, Sys | Objects used by one function are defined in it | CP | Deviation DEV-08 | Specification constants only. |
+| Rule 8.9 | Advisory | D, Sys | Objects used by one function are defined in it | CP | Deviation DEV-08 | Specification constants only. C23: see *C23 adaptations*. |
 | Rule 8.10 | Required | D, TU | Inline functions have internal linkage | CP | Compliant |  |
 | Rule 8.11 | Advisory | D, TU | External arrays have an explicit size | CP | Compliant |  |
 | Rule 8.12 | Required | D, TU | Implicit enumerator values are unique | CP | Compliant |  |
@@ -224,14 +245,14 @@ translation unit), Sys (system).
 | Rule 9.5 | Required | D, TU | Arrays with designated initializers state their size | CP | Compliant |  |
 | Rule 9.6 | Required | D, TU | Chained designators are used throughout an initializer | RV | Compliant (not used) | Not used. |
 | Rule 9.7 | Mandatory | U, Sys | Atomic objects are initialized before access | RV | Compliant (not used) | No atomics. |
-| Rule 10.1 | Required | D, TU | Operands have appropriate essential types | CP, CC | Compliant |  |
+| Rule 10.1 | Required | D, TU | Operands have appropriate essential types | CP, CC, RV | Compliant | C23: see *C23 adaptations*. |
 | Rule 10.2 | Required | D, TU | Character arithmetic is appropriate | CP | Compliant |  |
-| Rule 10.3 | Required | D, TU | No assignment to a narrower or different essential type | CP, CC | Compliant |  |
-| Rule 10.4 | Required | D, TU | Arithmetic operands share an essential type category | CP, CC | Compliant |  |
-| Rule 10.5 | Advisory | D, TU | Casts go to appropriate essential types | CP | Compliant |  |
-| Rule 10.6 | Required | D, TU | Composite expressions are not assigned to wider types | CP | Compliant |  |
-| Rule 10.7 | Required | D, TU | Composite operands are not widened implicitly | CP | Compliant |  |
-| Rule 10.8 | Required | D, TU | Composite expressions are not cast to other categories or wider types | CP | Compliant |  |
+| Rule 10.3 | Required | D, TU | No assignment to a narrower or different essential type | CP, CC, RV | Compliant | C23: see *C23 adaptations*. |
+| Rule 10.4 | Required | D, TU | Arithmetic operands share an essential type category | CP, CC, RV | Compliant | C23: see *C23 adaptations*. |
+| Rule 10.5 | Advisory | D, TU | Casts go to appropriate essential types | CP, RV | Compliant | C23: see *C23 adaptations*. |
+| Rule 10.6 | Required | D, TU | Composite expressions are not assigned to wider types | CP, RV | Compliant | C23: see *C23 adaptations*. |
+| Rule 10.7 | Required | D, TU | Composite operands are not widened implicitly | CP, RV | Compliant | C23: see *C23 adaptations*. |
+| Rule 10.8 | Required | D, TU | Composite expressions are not cast to other categories or wider types | CP, RV | Compliant | C23: see *C23 adaptations*. |
 | Rule 11.1 | Required | D, TU | No conversions involving function pointers | CP | Compliant (not used) | No function pointers in the library. |
 | Rule 11.2 | Required | D, TU | No conversions involving pointers to incomplete types | CP | Compliant |  |
 | Rule 11.3 | Required | D, TU | No casts between pointers to different object types | CP | Compliant | Vector data moves through `memcpy` (DEV-02). |
@@ -243,7 +264,7 @@ translation unit), Sys (system).
 | Rule 11.10 | Required | D, TU | No `_Atomic` on `void` | RV | Compliant (not used) | No atomics. |
 | Rule 11.11 | Required | D, TU | Pointers are compared with NULL explicitly | CP (10.1, 14.4), RV | Compliant |  |
 | Rule 12.1 | Advisory | D, TU | Operator precedence is explicit | CP, ST | Compliant |  |
-| Rule 12.2 | Required | U, Sys | Shift amounts are within the operand width | CP, RT | Compliant |  |
+| Rule 12.2 | Required | U, Sys | Shift amounts are within the operand width | CP, RT, RV | Compliant | C23: see *C23 adaptations*. |
 | Rule 12.3 | Advisory | D, TU | No comma operator | CP, CC | Compliant |  |
 | Rule 12.4 | Advisory | D, TU | Constant expressions do not wrap around | CP | Compliant |  |
 | Rule 12.5 | Mandatory | D, TU | `sizeof` is not applied to array parameters | CC | Compliant |  |
@@ -257,7 +278,7 @@ translation unit), Sys (system).
 | Rule 14.1 | Required | U, Sys | Loop counters are not floating-point | CP | Compliant |  |
 | Rule 14.2 | Required | U, Sys | `for` loops are well-formed | CP | Compliant |  |
 | Rule 14.3 | Required | U, Sys | Controlling expressions are not invariant | CC, CP, RV | Compliant |  |
-| Rule 14.4 | Required | D, TU | Controlling expressions are essentially Boolean | CP | Compliant |  |
+| Rule 14.4 | Required | D, TU | Controlling expressions are essentially Boolean | CP | Compliant | C23: see *C23 adaptations*. |
 | Rule 15.1 | Advisory | D, TU | No `goto` | ST, CP | Compliant |  |
 | Rule 15.2 | Required | D, TU | `goto` jumps forward in the same function | CP | Compliant (not used) | No `goto`. |
 | Rule 15.3 | Required | D, TU | `goto` targets a label in an enclosing block | CP | Compliant (not used) | No `goto`. |
@@ -271,13 +292,13 @@ translation unit), Sys (system).
 | Rule 16.4 | Required | D, TU | Every `switch` has a `default` label | CP, CC | Compliant |  |
 | Rule 16.5 | Required | D, TU | `default` is the first or last label | CP | Compliant |  |
 | Rule 16.6 | Required | D, TU | Every `switch` has at least two clauses | CP | Compliant |  |
-| Rule 16.7 | Required | D, TU | `switch` expressions are not essentially Boolean | CP | Compliant |  |
+| Rule 16.7 | Required | D, TU | `switch` expressions are not essentially Boolean | CP | Compliant | C23: see *C23 adaptations*. |
 | Rule 17.1 | Required | D, TU | No `<stdarg.h>` features | CP | Compliant |  |
 | Rule 17.2 | Required | U, Sys | No recursion | CP, CT | Compliant |  |
 | Rule 17.3 | Mandatory | D, TU | No implicit function declarations | CC | Compliant | Analysis-scope suppressions: see below. |
 | Rule 17.4 | Mandatory | D, TU | Non-void functions return a value on every path | CC | Compliant |  |
 | Rule 17.5 | Required | U, Sys | Array arguments have enough elements | CP (17.6), RV | Compliant | No array parameters in the interface. |
-| Rule 17.7 | Required | D, TU | Return values of non-void functions are used | CC, CP | Compliant |  |
+| Rule 17.7 | Required | D, TU | Return values of non-void functions are used | CC, CP | Compliant | C23: see *C23 adaptations*. |
 | Rule 17.8 | Advisory | U, Sys | Parameters are not modified | CP | Compliant |  |
 | Rule 17.9 | Mandatory | U, Sys | `_Noreturn` functions do not return | RV | Compliant (not used) | Not used. |
 | Rule 17.10 | Required | D, TU | `_Noreturn` functions return `void` | RV | Compliant (not used) | Not used. |

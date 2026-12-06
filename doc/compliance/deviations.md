@@ -66,6 +66,19 @@ layout) and CWE-198 (incorrect byte ordering).
 - cppcheck 2.19 and clang-tidy 21 parse C23 (cppcheck with `--std=c23`). Their
   results are cross-checked by the GCC static analyzer and by run-time
   testing.
+- cppcheck analyses no expression with a `_BitInt` operand: neither its
+  MISRA addon (Rules 10.1 to 10.8 and 12.2) nor its own checks report on
+  them, as the gate fixture `test/gates/misra_bitint.c` shows. On those
+  operands, the compilers' `-Wconversion` and `-Wsign-conversion` cover
+  part of Rules 10.3 and 10.4, UndefinedBehaviorSanitizer checks the
+  shifts that the tests run, and review covers the rest (see *C23
+  adaptations* in the [MISRA plan](misra_c2025.md)).
+- The compilers check the `_BitInt` operands that cppcheck does not. The
+  warnings gate shows Clang rejecting a signed value added to an
+  `unsigned _BitInt(64)` (`test/gates/warning_faults.c`); GCC, which builds
+  every configuration with the same warnings, rejects it too. The
+  UndefinedBehaviorSanitizer of both compilers reports an out-of-range
+  shift of an `unsigned _BitInt(64)`.
 - C23 requires `BITINT_MAXWIDTH` to be at least `ULLONG_WIDTH`, hence at
   least 64, so `unsigned _BitInt(64)` exists on every conforming
   implementation. `unsigned _BitInt(128)` is used only when

@@ -11,11 +11,13 @@
  * @file
  * @brief Seeded faults for the warnings gate (compiler).
  *
- * @details A copy of compliant.c with three faults that the warning options
+ * @details A copy of compliant.c with four faults that the warning options
  * of the library turn into errors: a cast that drops a const qualifier, a
- * signed value added to an unsigned one and an external function without a
- * prototype. The gate must reject it with exactly the diagnostics of
- * warning_faults.c.expect (see tools/check_gates.py).
+ * signed value added to an unsigned size_t and to an unsigned _BitInt(64),
+ * and an external function without a prototype. The gate must reject it
+ * with exactly the diagnostics of warning_faults.c.expect (see
+ * tools/check_gates.py). The _BitInt fault shows that the compilers check
+ * the operands that cppcheck does not (see misra_bitint.c).
  */
 
 #include "compliant.h"
@@ -73,6 +75,8 @@ xxh3_status_t compliant_add (compliant_state_t * p_state,
 
         /* Seeded fault: a signed step added to an unsigned count. */
         p_state->calls += step;
+        /* Seeded fault: the same step added to an unsigned _BitInt(64). */
+        p_state->total += step;
     }
 
     return status;

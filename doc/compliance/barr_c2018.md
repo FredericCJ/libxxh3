@@ -122,8 +122,8 @@ instead.
 | 5.2.b | No `short` or `long` | ST | Deviation DEV-02 | `getauxval` result; host programs: DEV-07. |
 | 5.2.c | `char` only for strings | RV | Deviation DEV-03 | `unsigned char` for octet access. |
 | 5.3.a | No signed bit-fields | CP (6.1) | Compliant (not used) | No bit-fields. |
-| 5.3.b | No bitwise operators on signed integers | CP (10.1) | Compliant |  |
-| 5.3.c | No mixing of signed and unsigned integers | CC, CP (10.4) | Compliant | `-Wsign-conversion`. |
+| 5.3.b | No bitwise operators on signed integers | CP (10.1), RV | Compliant | cppcheck does not check `_BitInt` operands: see *C23 adaptations* in the [MISRA plan](misra_c2025.md). |
+| 5.3.c | No mixing of signed and unsigned integers | CC, CP (10.4), RV | Compliant | `-Wsign-conversion`. cppcheck does not check `_BitInt` operands: see *C23 adaptations* in the [MISRA plan](misra_c2025.md). |
 | 5.4.a | Floating point is avoided | CC, RV | Compliant | No floating point. |
 | 5.4.b | Rules for necessary floating point | RV | Compliant (not used) | No floating point. |
 | 5.5.a | No padding in structures used for external data | RV | Compliant (not used) | No structure is mapped onto external data; canonical forms are written octet by octet. |

@@ -1,0 +1,7 @@
+# The diagnostics that the misra gate must report on misra_bitint.c, and only
+# those: "ID @ TEXT", where TEXT is on the line of the diagnostic (see
+# tools/check_gates.py). The same faults on unsigned _BitInt(64) operands are
+# not reported: see the comment of misra_bitint.c.
+misra-c2012-10.4 @ unsigned long long const basic = (unsigned long long)octet + step;
+misra-c2012-12.2 @ unsigned long long const basic_shifted = basic << 64U;
+shiftTooManyBits @ unsigned long long const basic_shifted = basic << 64U;

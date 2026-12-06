@@ -3,4 +3,5 @@
 # for the whole file (see tools/check_gates.py).
 -Wcast-qual @ (xxh3_byte_t *)p_data
 -Wsign-conversion @ p_state->calls += step;
+-Wsign-conversion @ p_state->total += step;
 -Wmissing-prototypes @ void compliant_reset (
