@@ -80,6 +80,10 @@ shared library together with the layout of the public types, among them
 
 ### Fixed
 
+- The API reference did not document `xxh3_u32_t` and `xxh3_u64_t`:
+  Doxygen read their declarations as a typedef named `_BitInt`, without
+  any warning. Both now have their own entry, and a check of the docs job
+  compares the reference with the headers and the version script.
 - The API documentation said that every function may be called
   concurrently from several threads. Only calls on different objects may:
   a stream must not be initialized or updated while another call uses it.

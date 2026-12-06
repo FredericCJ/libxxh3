@@ -94,6 +94,11 @@ HTML_DYNAMIC_SECTIONS  = YES
 GENERATE_TREEVIEW      = YES
 SEARCHENGINE           = YES
 GENERATE_LATEX         = NO
+# The XML output is not published: tools/check_api_inventory.py reads it to
+# compare the documented interface with the headers and the version script.
+GENERATE_XML           = YES
+XML_OUTPUT             = xml
+XML_PROGRAMLISTING     = NO
 
 #---------------------------------------------------------------------------
 # Preprocessor: every kernel is documented, whatever the host
@@ -103,7 +108,15 @@ SEARCH_INCLUDES        = YES
 INCLUDE_PATH           = @libxxh3_SOURCE_DIR@/inc \
                          @XXH3_GENERATED_INCLUDE_DIR@ \
                          @libxxh3_SOURCE_DIR@/src
-PREDEFINED             = XXH3_HAVE_SSE2 \
+# Doxygen 1.15 cannot parse the bit-precise integer types: it reads
+# "typedef unsigned _BitInt(32) xxh3_u32_t;" as a typedef named _BitInt.
+# Expanding _BitInt(N) to _BitInt, for Doxygen only, documents each such
+# typedef under its own name, as unsigned _BitInt; its brief gives the
+# width. Only these predefined macros are expanded.
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = "_BitInt(N)=_BitInt" \
+                         XXH3_HAVE_SSE2 \
                          XXH3_HAVE_AVX2 \
                          XXH3_HAVE_AVX512 \
                          XXH3_HAVE_NEON \

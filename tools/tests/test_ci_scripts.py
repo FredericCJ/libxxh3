@@ -477,6 +477,16 @@ for path in (html / "index.html", html):
 """
 
 
+STUB_INVENTORY = """\
+import os
+import pathlib
+import sys
+
+pathlib.Path("build/inventory-arguments").write_text(" ".join(sys.argv[1:]))
+sys.exit(1 if os.environ.get("FAKE_INVENTORY_FAILS") else 0)
+"""
+
+
 def archive_repo(path: pathlib.Path, version: str) -> Repo:
     """A repository with run_job.sh, the release tools and a version."""
     records = [
@@ -495,6 +505,11 @@ def archive_repo(path: pathlib.Path, version: str) -> Repo:
         )
     }
     files["cmake/Xxh3Version.cmake"] = version_source(version)
+    # The API inventory check has tests of its own: here, a stub records
+    # its arguments, and fails when FAKE_INVENTORY_FAILS is set.
+    files["tools/check_api_inventory.py"] = STUB_INVENTORY
+    files["inc/libxxh3/xxh3.h"] = "/* xxh3.h */\n"
+    files["inc/libxxh3/xxh3_stream.h"] = "/* xxh3_stream.h */\n"
     return create_repo(path, files)
 
 
@@ -527,7 +542,31 @@ def test_run_job_docs_writes_the_same_archives_twice(
         digests.append(
             [hashlib.sha256(a.read_bytes()).digest() for a in archives]
         )
+        inventory = repo.path / "build" / "inventory-arguments"
+        assert inventory.read_text(encoding="utf-8") == (
+            "--xml build/docs/doc/xml inc/libxxh3/xxh3.h "
+            "inc/libxxh3/xxh3_stream.h build/docs/inc/libxxh3/xxh3_version.h"
+        )
     assert digests[0] == digests[1]
+
+
+def test_run_job_docs_stops_on_an_incomplete_reference(
+    tmp_path: pathlib.Path,
+) -> None:
+    repo = archive_repo(tmp_path / "repo", "1.2.3")
+    cmake = write_program(tmp_path / "bin" / "cmake", FAKE_DOCS_CMAKE)
+    done = run(
+        ["sh", "ci/run_job.sh", "docs"],
+        env={
+            "PATH": f"{cmake.parent}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_PROJECT_NUMBER": "1.2.3",
+            "FAKE_TIME": "1000000000",
+            "FAKE_INVENTORY_FAILS": "1",
+        },
+        cwd=repo.path,
+    )
+    assert done.returncode == 1
+    assert not (repo.path / "build" / "packages").exists()
 
 
 def test_run_job_reproducible_needs_the_archives_to_compare(

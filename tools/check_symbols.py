@@ -117,11 +117,9 @@ def header_functions() -> set[str]:
     return names
 
 
-def read_script() -> Script:
-    """Read the nodes of the version script and their global names."""
-    text = re.sub(
-        r"/\*.*?\*/", " ", VERSION_SCRIPT.read_text("utf-8"), flags=re.DOTALL
-    )
+def read_script(path: pathlib.Path = VERSION_SCRIPT) -> Script:
+    """Read the nodes of a version script and their global names."""
+    text = re.sub(r"/\*.*?\*/", " ", path.read_text("utf-8"), flags=re.DOTALL)
     nodes: list[str] = []
     node_of: dict[str, str] = {}
     problems = []

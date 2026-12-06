@@ -241,6 +241,10 @@ source_archive()
 docs()
 {
     cmake --workflow --preset ci-docs
+    # The API reference against the headers, as installed, and the
+    # version script.
+    python3 tools/check_api_inventory.py --xml build/docs/doc/xml \
+        inc/libxxh3/*.h build/docs/inc/libxxh3/xxh3_version.h
     rm -f build/packages/libxxh3-*-docs-html.tar.gz \
         build/packages/libxxh3-*-src.tar.gz \
         build/packages/libxxh3-*-compliance.md
