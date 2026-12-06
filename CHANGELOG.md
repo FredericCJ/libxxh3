@@ -78,6 +78,11 @@ shared library together with the layout of the public types, among them
 
 ### Changed
 
+- The README states what the compliance claims cover: BARR-C:2018 and
+  SEI CERT C are followed, MISRA C:2025 is applied to C23 by analogy
+  without a formal compliance claim, and each release publishes its
+  compliance summary. It no longer calls the selected kernel the fastest:
+  the kernel is chosen in a fixed order, and no speed is claimed.
 - The release workflow publishes through a draft. It publishes the draft
   only once it holds exactly the expected assets, so a failed publication
   can be rerun without a new version. Published releases are immutable.

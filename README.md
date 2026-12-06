@@ -12,13 +12,20 @@ with results identical to xxHash 0.8.3.
   on any byte order and any `CHAR_BIT`, and needs no `uint64_t`: it uses
   `unsigned _BitInt(64)`.
 - **SIMD kernels.** x86-64 has SSE2, AVX2 and AVX-512 kernels, AArch64 has
-  NEON and SVE2, and RISC-V 64 has RVV. The fastest kernel that the processor
-  and the operating system support is chosen at run time.
+  NEON and SVE2, and RISC-V 64 has RVV. At run time, the library takes the
+  first kernel that the processor and the operating system support, in a
+  fixed order: AVX-512, AVX2, SSE2, SVE2, NEON, RVV, then the portable code.
+  The order is a design choice, not a measurement, and no speed is claimed:
+  `bench_main` measures the throughput of the chosen kernel on the machine
+  that runs it, in processor time, as the median of three runs.
 - **Safe interface.** Every function validates its arguments and returns a
   status code. The library allocates nothing and has no mutable global state.
 - **C and C++.** The headers serve C23 and C++17 or later.
-- **Standards.** The code follows MISRA C:2025, BARR-C:2018 and SEI CERT C,
-  with recorded deviations.
+- **Standards.** The code follows BARR-C:2018 and the SEI CERT C rules, and
+  applies MISRA C:2025 by analogy: MISRA C:2025 covers C90 to C18, not
+  C23, so no formal MISRA compliance is claimed. Deviations are recorded,
+  and each release publishes a compliance summary: the status of each
+  guideline, how it is checked, and the open findings.
 - **Tested.** CI runs the tests on every kernel, on real hardware or under
   QEMU and Intel SDE. It also runs a differential test against libxxhash,
   sanitizers, Valgrind and static analysis.

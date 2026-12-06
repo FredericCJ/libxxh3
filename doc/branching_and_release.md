@@ -246,6 +246,12 @@ the supported lines.
 Sometimes a security fix must ship while CI cannot pass for a reason
 outside the change, such as a GitHub outage or a broken pinned package. In
 that case, wait for the outage to end, or repair the pin in a pull request
-of its own (see [reproducible builds](reproducibility.md)). No tool skips
-the CI requirement, and the rulesets give nobody a bypass: every tag is on
-a commit that passed CI. The security advisory records the delay.
+of its own (see [reproducible builds](reproducibility.md)). Nobody can skip
+the CI requirement: the rules of `main` and `release/X.Y` give no one a
+bypass, administrators included. The rulesets have a single bypass: the
+rule that stops version tags from being created lets administrators create
+them, which is how tag creation is kept to administrators. It does not let
+a tag skip CI: `tools/release.py finish` tags only a commit whose
+`CI result` passed, and the release workflow checks that again before it
+publishes anything. So every tag is on a commit that passed CI. The
+security advisory records the delay.

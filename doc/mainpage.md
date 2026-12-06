@@ -8,8 +8,10 @@ implementation, xxHash 0.8.3.
 - The algorithm is written in strictly conforming ISO C23 and runs on any
   conforming implementation, whatever its byte order or `CHAR_BIT`.
 - SIMD kernels for x86-64 (SSE2, AVX2, AVX-512), AArch64 (NEON, SVE2) and
-  RISC-V 64 (RVV) process long inputs. The fastest kernel that the processor
-  and the operating system support is chosen at run time.
+  RISC-V 64 (RVV) process long inputs. At run time, the library takes the
+  first kernel that the processor and the operating system support, in a
+  fixed order (AVX-512, AVX2, SSE2, SVE2, NEON, RVV, then the portable
+  code). The order is a design choice, not a measurement.
 - The library allocates no memory and keeps no mutable global state. Every
   function reports errors through a status code.
 - The code follows MISRA C:2025, BARR-C:2018 and SEI CERT C. The deviations are
