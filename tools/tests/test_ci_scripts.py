@@ -9,8 +9,9 @@
 A CI script that exits 0 after a failure turns a red job green, so each
 script's usage errors and refusals are checked by exit status. The
 installer of pinned tools runs against a fake curl, offline. No test runs
-git in this checkout, whose owner may differ from the test user in CI;
-test_hooks.py tests the git hooks in temporary repositories.
+git in this checkout, whose owner may differ from the test user in CI:
+ci/check_abi.sh runs here in temporary repositories, as the git hooks do
+in test_hooks.py.
 """
 
 import hashlib
@@ -21,6 +22,8 @@ import subprocess
 import tarfile
 
 import pytest
+
+from tests.support import Repo, create_repo, version_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 USAGE_ERROR = 2
@@ -71,11 +74,67 @@ def test_install_deps_rejects_an_unknown_profile() -> None:
     assert "unknown profile 'no-such-profile'" in done.stderr
 
 
+def abi_repo(path: pathlib.Path, version: str) -> Repo:
+    """A repository with ci/check_abi.sh, the tools and one commit."""
+    script = (ROOT / "ci" / "check_abi.sh").read_text(encoding="utf-8")
+    return create_repo(
+        path,
+        {
+            "ci/check_abi.sh": script,
+            "cmake/Xxh3Version.cmake": version_source(version),
+        },
+    )
+
+
+def release(repo: Repo, version: str) -> None:
+    """Commit a version source for version, and tag the commit."""
+    repo.write("cmake/Xxh3Version.cmake", version_source(version))
+    repo.commit(f"chore(release): {version}")
+    repo.tag(f"v{version}")
+
+
+def test_check_abi_compares_with_the_previous_stable_release(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A release commit is compared with the stable release before it."""
+    repo = abi_repo(tmp_path / "repo", "1.0.0")
+    repo.tag("v1.0.0")
+    release(repo, "1.1.0-rc.1")
+    release(repo, "1.1.0")
+    work = tmp_path / "abi"
+    done = run(["sh", "ci/check_abi.sh", str(work)], cwd=repo.path)
+    # Nothing in the repository builds, so the check stops at the baseline.
+    assert done.returncode == 1
+    assert done.stdout.startswith(
+        "check_abi: baseline v1.0.0, candidate 1.1.0\n"
+    )
+    baseline = work / "baseline-src" / "cmake" / "Xxh3Version.cmake"
+    assert baseline.read_text(encoding="utf-8") == version_source("1.0.0")
+
+
+def test_check_abi_needs_a_stable_release_before_head(
+    tmp_path: pathlib.Path,
+) -> None:
+    repo = abi_repo(tmp_path / "repo", "1.0.0-rc.1")
+    repo.tag("v1.0.0-rc.1")
+    release(repo, "1.0.0")
+    work = tmp_path / "abi"
+    done = run(["sh", "ci/check_abi.sh", str(work)], cwd=repo.path)
+    assert (done.returncode, done.stdout) == (1, "")
+    assert done.stderr.endswith(
+        "check_abi: no stable release tag before HEAD "
+        "(fetch the tags, or set XXH3_ABI_BASELINE)\n"
+    )
+    assert not work.exists()
+
+
 def test_check_abi_rejects_an_unknown_baseline(tmp_path: pathlib.Path) -> None:
+    repo = abi_repo(tmp_path / "repo", "1.1.0")
     work = tmp_path / "abi"
     done = run(
         ["sh", "ci/check_abi.sh", str(work)],
         env={"XXH3_ABI_BASELINE": "v0.0.0-no-such-tag"},
+        cwd=repo.path,
     )
     assert (done.returncode, done.stdout) == (1, "")
     assert done.stderr == "check_abi: no release tag v0.0.0-no-such-tag\n"
