@@ -140,10 +140,11 @@ target.
 ## Versioning
 
 libxxh3 follows [Semantic Versioning](https://semver.org/). The API is the
-public headers. The ABI is the exported symbols and the layout of
-`xxh3_stream_t`, and an ABI break changes the SONAME (`libxxh3.so.1`). Hash
-values never change: the specification defines them. The version is written
-once, in `cmake/Xxh3Version.cmake`; release candidates are `X.Y.Z-rc.N`.
+public headers. The ABI is the exported symbols and the layout of the public
+types, and an ABI break changes the SONAME (`libxxh3.so.1`). Hash values
+never change: the specification defines them. The version is written once,
+in `cmake/Xxh3Version.cmake`; release candidates are `X.Y.Z-rc.N`.
+The [compatibility policy](doc/compatibility.md) details these rules.
 
 ## License
 

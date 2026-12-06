@@ -7,7 +7,8 @@ and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The public
 API is made of the headers under `inc/libxxh3/` and the generated
 `libxxh3/xxh3_version.h`. The ABI is made of the symbols exported by the
-shared library together with the layout of `xxh3_stream_t`.
+shared library together with the layout of the public types, among them
+`xxh3_stream_t`. See `doc/compatibility.md`.
 
 ## [Unreleased]
 
@@ -24,6 +25,9 @@ shared library together with the layout of `xxh3_stream_t`.
   project that enables C++ alone can link it. A C++ example is in
   `example/cxx/`. A header read by a compiler older than C++17 stops with
   an error.
+- A written compatibility policy, `doc/compatibility.md`: what each kind
+  of version keeps of the API, the ABI and the installed files, and how
+  functions are deprecated.
 
 ### Changed
 

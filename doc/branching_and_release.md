@@ -77,7 +77,8 @@ libxxh3 follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 - The **API** is the content of the public headers: the three in
   `inc/libxxh3/` and the generated `libxxh3/xxh3_version.h`.
 - The **ABI** is the set of exported functions, their versions in
-  `src/libxxh3.map`, and the layout of `xxh3_stream_t`.
+  `src/libxxh3.map`, and the layout of the public types, `xxh3_stream_t`
+  included.
 - A **major** version breaks the API or the ABI. The SONAME changes with it
   (`libxxh3.so.1`, `libxxh3.so.2`, and so on), together with the version-script
   node.
@@ -86,6 +87,9 @@ libxxh3 follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 - A **patch** version fixes bugs without changing the interface.
 - Hash values never change for given inputs: they are defined by the xxHash
   specification.
+
+[Compatibility](compatibility.md) details these rules and the deprecation of
+functions.
 
 ### Version source
 
