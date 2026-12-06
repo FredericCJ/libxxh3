@@ -31,10 +31,14 @@ option(XXH3_ENABLE_AVX512 "Build the x86-64 AVX-512F kernel" ON)
 option(XXH3_ENABLE_NEON "Build the AArch64 Linux NEON kernel" ON)
 option(XXH3_ENABLE_SVE2 "Build the AArch64 Linux SVE2 kernel" ON)
 option(XXH3_ENABLE_RVV "Build the RISC-V 64 Linux V kernel" ON)
-set(XXH3_REQUIRE_BACKENDS "" CACHE STRING
-    "Kernels that must be built, for example SSE2;AVX2;AVX512")
+set(XXH3_REQUIRE_BACKENDS
+    ""
+    CACHE STRING
+    "Kernels that must be built, for example SSE2;AVX2;AVX512"
+)
 
-check_c_source_compiles([=[
+check_c_source_compiles(
+    [=[
 #include <limits.h>
 static_assert(BITINT_MAXWIDTH >= 64, "unsigned _BitInt(64) is needed");
 typedef unsigned _BitInt(64) probe_t;
@@ -47,36 +51,49 @@ int main (void)
 {
     return is_one(g_one) ? 0 : 1;
 }
-]=] XXH3_COMPILER_HAS_C23)
+]=]
+    XXH3_COMPILER_HAS_C23
+)
 if(NOT XXH3_COMPILER_HAS_C23)
-    message(FATAL_ERROR
+    message(
+        FATAL_ERROR
         "libxxh3 needs an ISO C23 compiler with unsigned _BitInt(64), "
         "constexpr, static_assert, bool and attributes, such as GCC 15 "
-        "or Clang 21 (GCC needs version 16 on RISC-V)")
+        "or Clang 21 (GCC needs version 16 on RISC-V)"
+    )
 endif()
 
-check_c_source_compiles([=[
+check_c_source_compiles(
+    [=[
 #if !defined(__GNUC__) || !defined(__x86_64__)
 #    error "not x86-64 with GNU intrinsics"
 #endif
 int main (void) { return 0; }
-]=] XXH3_TARGET_X86_64)
-check_c_source_compiles([=[
+]=]
+    XXH3_TARGET_X86_64
+)
+check_c_source_compiles(
+    [=[
 #if !defined(__GNUC__) || !defined(__aarch64__) || !defined(__linux__)
 #    error "not AArch64 Linux with GNU intrinsics"
 #elif __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #    error "not little-endian"
 #endif
 int main (void) { return 0; }
-]=] XXH3_TARGET_AARCH64)
-check_c_source_compiles([=[
+]=]
+    XXH3_TARGET_AARCH64
+)
+check_c_source_compiles(
+    [=[
 #if !defined(__GNUC__) || !defined(__riscv) || !defined(__linux__)
 #    error "not RISC-V Linux with GNU intrinsics"
 #elif (__riscv_xlen != 64) || (__BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
 #    error "not little-endian RV64"
 #endif
 int main (void) { return 0; }
-]=] XXH3_TARGET_RISCV64)
+]=]
+    XXH3_TARGET_RISCV64
+)
 
 # Code outside the kernels must not use optional instruction sets, even if
 # CMAKE_C_FLAGS selects them: these options come later and take precedence.
@@ -84,7 +101,12 @@ set(XXH3_BASELINE_FLAGS "")
 if(XXH3_ENABLE_SIMD AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     if(XXH3_TARGET_X86_64)
         set(XXH3_BASELINE_FLAGS
-            -march=x86-64 -mtune=generic -mno-avx -mno-avx2 -mno-avx512f)
+            -march=x86-64
+            -mtune=generic
+            -mno-avx
+            -mno-avx2
+            -mno-avx512f
+        )
     elseif(XXH3_TARGET_AARCH64)
         set(XXH3_BASELINE_FLAGS -march=armv8-a+nosimd)
     elseif(XXH3_TARGET_RISCV64)
@@ -110,7 +132,8 @@ function(xxh3_probe_kernel name directory target_matches)
     endif()
 
     set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-    try_compile(kernel_compiles
+    try_compile(
+        kernel_compiles
         SOURCES "${source}"
         CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${includes}"
         COMPILE_DEFINITIONS ${XXH3_BASELINE_FLAGS} ${ARGN}
@@ -118,8 +141,10 @@ function(xxh3_probe_kernel name directory target_matches)
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF
         NO_CACHE
-        OUTPUT_VARIABLE kernel_log)
-    try_compile(query_compiles
+        OUTPUT_VARIABLE kernel_log
+    )
+    try_compile(
+        query_compiles
         SOURCES "${libxxh3_SOURCE_DIR}/src/xxh3_cpu.c"
         CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${includes}"
         COMPILE_DEFINITIONS ${XXH3_BASELINE_FLAGS} -DXXH3_HAVE_${name}
@@ -127,7 +152,8 @@ function(xxh3_probe_kernel name directory target_matches)
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF
         NO_CACHE
-        OUTPUT_VARIABLE query_log)
+        OUTPUT_VARIABLE query_log
+    )
 
     if(kernel_compiles AND query_compiles)
         message(STATUS "libxxh3: ${name} kernel built, selected at run time")
@@ -137,8 +163,11 @@ function(xxh3_probe_kernel name directory target_matches)
     else()
         set(log "${CMAKE_BINARY_DIR}/CMakeFiles/xxh3_probe_${lower}.log")
         file(WRITE "${log}" "${kernel_log}\n${query_log}\n")
-        message(STATUS "libxxh3: ${name} kernel not supported by the "
-                       "compiler or the system headers (see ${log})")
+        message(
+            STATUS
+            "libxxh3: ${name} kernel not supported by the "
+            "compiler or the system headers (see ${log})"
+        )
     endif()
 endfunction()
 
@@ -152,8 +181,10 @@ xxh3_probe_kernel(RVV riscv "${XXH3_TARGET_RISCV64}" -march=rv64gcv)
 foreach(xxh3_required IN LISTS XXH3_REQUIRE_BACKENDS)
     string(TOUPPER "${xxh3_required}" xxh3_required)
     if(NOT xxh3_required IN_LIST XXH3_BACKENDS)
-        message(FATAL_ERROR
-            "libxxh3: required kernel ${xxh3_required} cannot be built")
+        message(
+            FATAL_ERROR
+            "libxxh3: required kernel ${xxh3_required} cannot be built"
+        )
     endif()
 endforeach()
 

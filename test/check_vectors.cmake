@@ -19,16 +19,20 @@ endforeach()
 
 execute_process(
     COMMAND ${EMULATOR} "${GENERATOR}" "${GENERATED}"
-    RESULT_VARIABLE xxh3_result)
+    RESULT_VARIABLE xxh3_result
+)
 if(NOT xxh3_result EQUAL 0)
     message(FATAL_ERROR "vector generation failed: ${xxh3_result}")
 endif()
 
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -E compare_files "${GENERATED}" "${COMMITTED}"
-    RESULT_VARIABLE xxh3_result)
+    RESULT_VARIABLE xxh3_result
+)
 if(NOT xxh3_result EQUAL 0)
-    message(FATAL_ERROR
+    message(
+        FATAL_ERROR
         "test/golden_vectors.c differs from a fresh generation; inspect "
-        "${GENERATED}")
+        "${GENERATED}"
+    )
 endif()

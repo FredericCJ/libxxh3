@@ -18,11 +18,14 @@ set(XXH3_DOCS_OUTPUT_DIR "${CMAKE_BINARY_DIR}/doc")
 configure_file(
     "${libxxh3_SOURCE_DIR}/doc/Doxyfile.in"
     "${CMAKE_BINARY_DIR}/Doxyfile"
-    @ONLY)
+    @ONLY
+)
 
-add_custom_target(docs
+add_custom_target(
+    docs
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${XXH3_DOCS_OUTPUT_DIR}"
     COMMAND Doxygen::doxygen "${CMAKE_BINARY_DIR}/Doxyfile"
     WORKING_DIRECTORY "${libxxh3_SOURCE_DIR}"
     COMMENT "Generating the HTML documentation in ${XXH3_DOCS_OUTPUT_DIR}"
-    VERBATIM)
+    VERBATIM
+)

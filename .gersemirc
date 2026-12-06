@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 FredericCJF
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# gersemi formats every CMake file (ci/run_job.sh tooling checks it).
+# The custom functions of cmake/ are formatted from their definitions.
+definitions: [cmake, src, test]
+indent: 4
+line_length: 80
+list_expansion: favour-inlining
+warn_about_unknown_commands: true

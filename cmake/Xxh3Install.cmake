@@ -27,49 +27,64 @@ foreach(xxh3_target IN ITEMS xxh3_static xxh3_shared)
     endif()
 endforeach()
 
-install(TARGETS ${xxh3_install_targets}
+install(
+    TARGETS ${xxh3_install_targets}
     EXPORT libxxh3Targets
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
-    INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
-install(DIRECTORY "${libxxh3_SOURCE_DIR}/inc/libxxh3"
+    INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+)
+install(
+    DIRECTORY "${libxxh3_SOURCE_DIR}/inc/libxxh3"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-    FILES_MATCHING PATTERN "*.h")
+    FILES_MATCHING
+    PATTERN "*.h"
+)
 
 set(xxh3_cmake_dir "${CMAKE_INSTALL_LIBDIR}/cmake/libxxh3")
-install(EXPORT libxxh3Targets
+install(
+    EXPORT libxxh3Targets
     NAMESPACE libxxh3::
-    DESTINATION "${xxh3_cmake_dir}")
+    DESTINATION "${xxh3_cmake_dir}"
+)
 configure_package_config_file(
     "${libxxh3_SOURCE_DIR}/cmake/libxxh3Config.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/libxxh3Config.cmake"
-    INSTALL_DESTINATION "${xxh3_cmake_dir}")
+    INSTALL_DESTINATION "${xxh3_cmake_dir}"
+)
 write_basic_package_version_file(
     "${CMAKE_CURRENT_BINARY_DIR}/libxxh3ConfigVersion.cmake"
     VERSION "${PROJECT_VERSION}"
-    COMPATIBILITY SameMajorVersion)
-install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/libxxh3Config.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/libxxh3ConfigVersion.cmake"
-    DESTINATION "${xxh3_cmake_dir}")
+    COMPATIBILITY SameMajorVersion
+)
+install(
+    FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/libxxh3Config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/libxxh3ConfigVersion.cmake"
+    DESTINATION "${xxh3_cmake_dir}"
+)
 
 # The pkg-config file locates the prefix from its own directory.
 set(xxh3_pc_dir "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
-file(RELATIVE_PATH XXH3_PC_PREFIX_FROM_PCFILEDIR
-     "/root/${xxh3_pc_dir}" "/root")
+file(RELATIVE_PATH XXH3_PC_PREFIX_FROM_PCFILEDIR "/root/${xxh3_pc_dir}" "/root")
 configure_file(
     "${libxxh3_SOURCE_DIR}/cmake/libxxh3.pc.in"
     "${CMAKE_CURRENT_BINARY_DIR}/libxxh3.pc"
-    @ONLY)
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/libxxh3.pc"
-    DESTINATION "${xxh3_pc_dir}")
+    @ONLY
+)
+install(
+    FILES "${CMAKE_CURRENT_BINARY_DIR}/libxxh3.pc"
+    DESTINATION "${xxh3_pc_dir}"
+)
 
-install(FILES
-    "${libxxh3_SOURCE_DIR}/LICENSE"
-    "${libxxh3_SOURCE_DIR}/README.md"
-    "${libxxh3_SOURCE_DIR}/CHANGELOG.md"
-    DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+install(
+    FILES
+        "${libxxh3_SOURCE_DIR}/LICENSE"
+        "${libxxh3_SOURCE_DIR}/README.md"
+        "${libxxh3_SOURCE_DIR}/CHANGELOG.md"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}"
+)
 
 # Binary package: libxxh3-<version>-<system>-<processor>.tar.gz
 string(TOLOWER "${CMAKE_SYSTEM_NAME}" xxh3_system)
@@ -82,7 +97,8 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
 set(CPACK_PACKAGE_HOMEPAGE_URL "${PROJECT_HOMEPAGE_URL}")
 set(CPACK_RESOURCE_FILE_LICENSE "${libxxh3_SOURCE_DIR}/LICENSE")
 set(CPACK_PACKAGE_FILE_NAME
-    "libxxh3-${PROJECT_VERSION}-${xxh3_system}-${xxh3_processor}")
+    "libxxh3-${PROJECT_VERSION}-${xxh3_system}-${xxh3_processor}"
+)
 set(CPACK_ARCHIVE_THREADS 0)
 set(CPACK_SOURCE_GENERATOR "")
 include(CPack)

@@ -8,9 +8,11 @@
 cmake_minimum_required(VERSION 3.25)
 
 # The public header holds the only copy of the version number.
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/inc/libxxh3/xxh3.h"
-     xxh3_version_lines
-     REGEX "^#define XXH3_VERSION_(MAJOR|MINOR|PATCH) \\([0-9]+U\\)$")
+file(
+    STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/inc/libxxh3/xxh3.h"
+    xxh3_version_lines
+    REGEX "^#define XXH3_VERSION_(MAJOR|MINOR|PATCH) \\([0-9]+U\\)$"
+)
 foreach(xxh3_line IN LISTS xxh3_version_lines)
     if(xxh3_line MATCHES "XXH3_VERSION_([A-Z]+) \\(([0-9]+)U\\)")
         set(xxh3_version_${CMAKE_MATCH_1} "${CMAKE_MATCH_2}")
@@ -22,12 +24,13 @@ foreach(xxh3_part IN ITEMS MAJOR MINOR PATCH)
     endif()
 endforeach()
 
-project(libxxh3
-    VERSION
-        "${xxh3_version_MAJOR}.${xxh3_version_MINOR}.${xxh3_version_PATCH}"
+project(
+    libxxh3
+    VERSION "${xxh3_version_MAJOR}.${xxh3_version_MINOR}.${xxh3_version_PATCH}"
     DESCRIPTION "XXH3 non-cryptographic hash functions in ISO C23"
     HOMEPAGE_URL "https://github.com/FredericCJ/libxxh3"
-    LANGUAGES C)
+    LANGUAGES C
+)
 
 list(APPEND CMAKE_MODULE_PATH "${libxxh3_SOURCE_DIR}/cmake")
 
@@ -43,10 +46,16 @@ option(XXH3_BUILD_EXAMPLES "Build the usage example" ${PROJECT_IS_TOP_LEVEL})
 option(XXH3_BUILD_BENCHMARKS "Build the throughput benchmarks" OFF)
 option(XXH3_BUILD_DOCS "Add the docs target (needs Doxygen)" OFF)
 option(XXH3_REFERENCE_TESTS "Compare results with libxxhash" OFF)
-option(XXH3_FORCE_LIMB_MULTIPLICATION
-       "Use 32-bit limb products even if unsigned _BitInt(128) exists" OFF)
-option(XXH3_INSTALL "Generate the install and package rules"
-       ${PROJECT_IS_TOP_LEVEL})
+option(
+    XXH3_FORCE_LIMB_MULTIPLICATION
+    "Use 32-bit limb products even if unsigned _BitInt(128) exists"
+    OFF
+)
+option(
+    XXH3_INSTALL
+    "Generate the install and package rules"
+    ${PROJECT_IS_TOP_LEVEL}
+)
 
 if(NOT XXH3_BUILD_STATIC AND NOT XXH3_BUILD_SHARED)
     message(FATAL_ERROR "Enable XXH3_BUILD_STATIC, XXH3_BUILD_SHARED or both")

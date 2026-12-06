@@ -19,16 +19,19 @@ set(xxh3_bench_commands COMMAND xxh3_bench --quick)
 foreach(xxh3_backend IN ITEMS SCALAR ${XXH3_BACKENDS})
     string(TOLOWER "${xxh3_backend}" xxh3_lower)
     add_executable(xxh3_bench_${xxh3_lower} bench_main.c)
-    target_link_libraries(xxh3_bench_${xxh3_lower}
-        PRIVATE xxh3_forced_${xxh3_lower})
+    target_link_libraries(
+        xxh3_bench_${xxh3_lower}
+        PRIVATE xxh3_forced_${xxh3_lower}
+    )
     xxh3_target_warnings(xxh3_bench_${xxh3_lower})
     # A target name as command gets the cross-compiling emulator, if any.
-    list(APPEND xxh3_bench_commands
-         COMMAND xxh3_bench_${xxh3_lower} --quick)
+    list(APPEND xxh3_bench_commands COMMAND xxh3_bench_${xxh3_lower} --quick)
 endforeach()
 
-add_custom_target(run_benchmarks
+add_custom_target(
+    run_benchmarks
     ${xxh3_bench_commands}
     COMMENT "Running the quick benchmarks"
     VERBATIM
-    USES_TERMINAL)
+    USES_TERMINAL
+)

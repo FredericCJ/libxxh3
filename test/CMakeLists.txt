@@ -19,8 +19,10 @@
 # the backend, unless XXH3_TEST_REQUIRE_BACKENDS lists it.
 
 add_library(xxh3_test_support STATIC golden_vectors.c test_support.c)
-target_include_directories(xxh3_test_support
-    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${libxxh3_SOURCE_DIR}/inc")
+target_include_directories(
+    xxh3_test_support
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${libxxh3_SOURCE_DIR}/inc"
+)
 xxh3_target_warnings(xxh3_test_support)
 
 # A test program linked with one variant of the library.
@@ -33,9 +35,7 @@ endfunction()
 # Register a test whose program may report "skipped".
 function(xxh3_add_test name label)
     add_test(NAME ${name} COMMAND ${ARGN})
-    set_tests_properties(${name} PROPERTIES
-        LABELS ${label}
-        SKIP_RETURN_CODE 77)
+    set_tests_properties(${name} PROPERTIES LABELS ${label} SKIP_RETURN_CODE 77)
 endfunction()
 
 set(xxh3_test_backends SCALAR ${XXH3_BACKENDS})
@@ -56,18 +56,27 @@ endif()
 
 foreach(xxh3_backend IN LISTS xxh3_test_backends)
     string(TOLOWER "${xxh3_backend}" xxh3_lower)
-    xxh3_test_program(xxh3_regression_${xxh3_lower}
-        regression_main.c xxh3_forced_${xxh3_lower})
-    xxh3_add_test(regression.${xxh3_lower} vectors
-        xxh3_regression_${xxh3_lower} ${xxh3_lower})
+    xxh3_test_program(
+        xxh3_regression_${xxh3_lower}
+        regression_main.c
+        xxh3_forced_${xxh3_lower}
+    )
+    xxh3_add_test(
+        regression.${xxh3_lower}
+        vectors
+        xxh3_regression_${xxh3_lower}
+        ${xxh3_lower}
+    )
 endforeach()
 
 if(XXH3_REFERENCE_TESTS)
     find_path(XXH3_XXHASH_INCLUDE_DIR xxhash.h REQUIRED)
     find_library(XXH3_XXHASH_LIBRARY NAMES xxhash REQUIRED)
     add_library(xxh3_xxhash INTERFACE)
-    target_include_directories(xxh3_xxhash
-        INTERFACE "${XXH3_XXHASH_INCLUDE_DIR}")
+    target_include_directories(
+        xxh3_xxhash
+        INTERFACE "${XXH3_XXHASH_INCLUDE_DIR}"
+    )
     target_link_libraries(xxh3_xxhash INTERFACE "${XXH3_XXHASH_LIBRARY}")
 
     xxh3_test_program(xxh3_reference_auto reference_main.c xxh3_internal)
@@ -76,24 +85,31 @@ if(XXH3_REFERENCE_TESTS)
 
     foreach(xxh3_backend IN LISTS xxh3_test_backends)
         string(TOLOWER "${xxh3_backend}" xxh3_lower)
-        xxh3_test_program(xxh3_reference_${xxh3_lower}
-            reference_main.c xxh3_forced_${xxh3_lower})
-        target_link_libraries(xxh3_reference_${xxh3_lower}
-            PRIVATE xxh3_xxhash)
-        xxh3_add_test(reference.${xxh3_lower} reference
-            xxh3_reference_${xxh3_lower} ${xxh3_lower})
+        xxh3_test_program(
+            xxh3_reference_${xxh3_lower}
+            reference_main.c
+            xxh3_forced_${xxh3_lower}
+        )
+        target_link_libraries(xxh3_reference_${xxh3_lower} PRIVATE xxh3_xxhash)
+        xxh3_add_test(
+            reference.${xxh3_lower}
+            reference
+            xxh3_reference_${xxh3_lower}
+            ${xxh3_lower}
+        )
     endforeach()
 
     # The committed vectors must equal a fresh generation.
-    xxh3_test_program(xxh3_gen_vectors tools/gen_vectors_main.c
-        xxh3_internal)
+    xxh3_test_program(xxh3_gen_vectors tools/gen_vectors_main.c xxh3_internal)
     target_link_libraries(xxh3_gen_vectors PRIVATE xxh3_xxhash)
-    add_test(NAME vector_drift
-        COMMAND "${CMAKE_COMMAND}"
-            "-DGENERATOR=$<TARGET_FILE:xxh3_gen_vectors>"
+    add_test(
+        NAME vector_drift
+        COMMAND
+            "${CMAKE_COMMAND}" "-DGENERATOR=$<TARGET_FILE:xxh3_gen_vectors>"
             "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
             "-DGENERATED=${CMAKE_CURRENT_BINARY_DIR}/golden_vectors.c"
-            "-DCOMMITTED=${CMAKE_CURRENT_SOURCE_DIR}/golden_vectors.c"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_vectors.cmake")
+            "-DCOMMITTED=${CMAKE_CURRENT_SOURCE_DIR}/golden_vectors.c" -P
+            "${CMAKE_CURRENT_SOURCE_DIR}/check_vectors.cmake"
+    )
     set_tests_properties(vector_drift PROPERTIES LABELS reference)
 endif()

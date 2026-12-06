@@ -12,8 +12,11 @@
 
 include_guard(GLOBAL)
 
-set(XXH3_SANITIZERS "" CACHE STRING
-    "Sanitizers for all targets, as a -fsanitize= list")
+set(XXH3_SANITIZERS
+    ""
+    CACHE STRING
+    "Sanitizers for all targets, as a -fsanitize= list"
+)
 
 if(XXH3_SANITIZERS)
     if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -22,6 +25,7 @@ if(XXH3_SANITIZERS)
     add_compile_options(
         "-fsanitize=${XXH3_SANITIZERS}"
         -fno-sanitize-recover=all
-        -fno-omit-frame-pointer)
+        -fno-omit-frame-pointer
+    )
     add_link_options("-fsanitize=${XXH3_SANITIZERS}")
 endif()

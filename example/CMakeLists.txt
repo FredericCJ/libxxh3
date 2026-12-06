@@ -18,10 +18,12 @@ if(NOT DEFINED libxxh3_SOURCE_DIR)
     set(CMAKE_C_STANDARD 23)
     set(CMAKE_C_STANDARD_REQUIRED ON)
     set(CMAKE_C_EXTENSIONS OFF)
-    set(XXH3_EXAMPLE_LINK "default" CACHE STRING
-        "Library to link: default, static or shared")
-    set_property(CACHE XXH3_EXAMPLE_LINK
-        PROPERTY STRINGS default static shared)
+    set(XXH3_EXAMPLE_LINK
+        "default"
+        CACHE STRING
+        "Library to link: default, static or shared"
+    )
+    set_property(CACHE XXH3_EXAMPLE_LINK PROPERTY STRINGS default static shared)
     find_package(libxxh3 1 REQUIRED CONFIG)
     enable_testing()
     if(XXH3_EXAMPLE_LINK STREQUAL "static")

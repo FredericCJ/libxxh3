@@ -15,8 +15,11 @@
 include_guard(GLOBAL)
 
 option(XXH3_COVERAGE "Instrument the build for gcov coverage" OFF)
-set(XXH3_COVERAGE_MIN_LINES "95" CACHE STRING
-    "Minimum line coverage in percent enforced by the coverage target")
+set(XXH3_COVERAGE_MIN_LINES
+    "95"
+    CACHE STRING
+    "Minimum line coverage in percent enforced by the coverage target"
+)
 
 if(XXH3_COVERAGE)
     if(NOT CMAKE_C_COMPILER_ID STREQUAL "GNU")
@@ -31,20 +34,19 @@ if(XXH3_COVERAGE)
     find_program(XXH3_GCOVR NAMES gcovr REQUIRED)
 
     set(xxh3_report_dir "${CMAKE_BINARY_DIR}/coverage")
-    add_custom_target(coverage
+    add_custom_target(
+        coverage
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${xxh3_report_dir}"
-        COMMAND "${XXH3_GCOVR}"
-            --root "${libxxh3_SOURCE_DIR}"
-            --object-directory "${CMAKE_BINARY_DIR}"
-            --gcov-executable "${XXH3_GCOV}"
-            --filter "${libxxh3_SOURCE_DIR}/src/"
-            --filter "${libxxh3_SOURCE_DIR}/inc/"
-            --txt "${xxh3_report_dir}/coverage.txt"
-            --cobertura "${xxh3_report_dir}/coverage.xml"
-            --html-details "${xxh3_report_dir}/index.html"
-            --print-summary
-            --fail-under-line "${XXH3_COVERAGE_MIN_LINES}"
+        COMMAND
+            "${XXH3_GCOVR}" --root "${libxxh3_SOURCE_DIR}" --object-directory
+            "${CMAKE_BINARY_DIR}" --gcov-executable "${XXH3_GCOV}" --filter
+            "${libxxh3_SOURCE_DIR}/src/" --filter "${libxxh3_SOURCE_DIR}/inc/"
+            --txt "${xxh3_report_dir}/coverage.txt" --cobertura
+            "${xxh3_report_dir}/coverage.xml" --html-details
+            "${xxh3_report_dir}/index.html" --print-summary --fail-under-line
+            "${XXH3_COVERAGE_MIN_LINES}"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         COMMENT "Writing coverage reports to ${xxh3_report_dir}"
-        VERBATIM)
+        VERBATIM
+    )
 endif()

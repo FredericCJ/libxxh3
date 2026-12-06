@@ -49,7 +49,8 @@ set(xxh3_warning_candidates
     -Wextra-semi-stmt
     -Wloop-analysis
     -Wmissing-variable-declarations
-    -Wunreachable-code)
+    -Wunreachable-code
+)
 
 set(XXH3_WARNING_FLAGS "")
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
