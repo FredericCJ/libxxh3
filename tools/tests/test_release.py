@@ -306,6 +306,70 @@ def test_bump_follows_the_commits(
     assert run(project, "prepare", "--dry-run", "--force", version)[0] == 0
 
 
+@pytest.mark.parametrize(
+    ("unreleased", "version", "problem"),
+    [
+        ("### Added\n\n- x", "1.0.1", "### Added"),
+        ("### Added\n\n- x", "1.0.1-rc.1", "### Added"),
+        ("### Deprecated\n\n- x", "1.0.1", "### Deprecated"),
+        (
+            "### Added\n\n- x\n\n### Removed\n\n- y",
+            "1.0.1",
+            "### Added, ### Removed",
+        ),
+        ("### Added\n\n- x", "1.1.0", None),
+        ("### Added\n\n- x", "1.1.0-rc.1", None),
+        ("### Removed\n\n- x", "2.0.0", None),
+        ("### Changed\n\n- x\n\n### Security\n\n- y", "1.0.1", None),
+    ],
+)
+def test_bump_follows_the_changes(
+    project: Repo,
+    maintainer: Key,
+    unreleased: str,
+    version: str,
+    problem: str | None,
+) -> None:
+    # A patch holds only bug fixes (SemVer 2.0.0, item 6).
+    project.write(
+        "CHANGELOG.md", changelog([("1.0.0", "2026-01-01")], unreleased)
+    )
+    project.commit("docs: describe the changes", key=maintainer)
+    project.git("push", "--quiet", "origin", "main")
+    arguments = ("prepare", "--dry-run", version)
+    if problem is None:
+        assert run(project, *arguments)[0] == 0
+        return
+    assert refused(project, *arguments) == [
+        (
+            "release: the [Unreleased] changes call for a minor bump: "
+            f"{problem} (--force to override)"
+        )
+    ]
+    assert run(project, "prepare", "--dry-run", "--force", version)[0] == 0
+
+
+def test_bump_reports_the_commits_and_the_changes(
+    project: Repo, maintainer: Key
+) -> None:
+    project.write(
+        "CHANGELOG.md",
+        changelog([("1.0.0", "2026-01-01")], "### Added\n\n- x"),
+    )
+    project.commit("feat: add a thing", key=maintainer)
+    project.git("push", "--quiet", "origin", "main")
+    assert refused(project, "prepare", "--dry-run", "1.0.1") == [
+        (
+            "release: the commits since v1.0.0 call for a minor bump "
+            "(--force to override)"
+        ),
+        (
+            "release: the [Unreleased] changes call for a minor bump: "
+            "### Added (--force to override)"
+        ),
+    ]
+
+
 def test_bump_counts_from_the_last_stable_release(
     project: Repo, maintainer: Key
 ) -> None:
@@ -1022,6 +1086,34 @@ def test_roll_changelog_whatever_the_case_of_the_link() -> None:
     assert release.roll_changelog(upper, "1.1.0", "2026-02-01") == (
         release.roll_changelog(text, "1.1.0", "2026-02-01")
     )
+
+
+@pytest.mark.parametrize(
+    ("unreleased", "bump", "types"),
+    [
+        ("### Fixed\n\n- x", "patch", []),
+        ("### Changed\n\n- x\n\n### Security\n\n- y", "patch", []),
+        ("### Added\n\n- x", "minor", ["Added"]),
+        ("### Deprecated\n\n- x", "minor", ["Deprecated"]),
+        (
+            "### Added\n\n- x\n\n### Fixed\n\n- y\n\n### Removed\n\n- z",
+            "minor",
+            ["Added", "Removed"],
+        ),
+        ("- Not under a heading.\n\nAdded later.", "patch", []),
+    ],
+)
+def test_notes_bump(
+    unreleased: str, bump: release.Bump, types: list[str]
+) -> None:
+    text = changelog([("1.0.0", "2026-01-01")], unreleased)
+    assert release.notes_bump(text) == (bump, types)
+
+
+def test_notes_bump_reads_only_unreleased() -> None:
+    # Every release section of the helper has an Added entry.
+    text = changelog([("1.1.0", "2026-02-01"), ("1.0.0", "2026-01-01")])
+    assert release.notes_bump(text) == ("patch", [])
 
 
 def test_roll_changelog_errors() -> None:

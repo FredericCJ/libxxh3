@@ -183,7 +183,9 @@ Nobody pushes a release commit to `main` directly.
 
    `prepare` refuses a version that does not follow the existing tags, and a
    smaller bump than the Conventional Commits since the last stable release
-   call for. It creates the branch `chore/release-1.1.0` with the signed
+   call for. A patch holds only bug fixes, so `Added`, `Deprecated` or
+   `Removed` changes in `[Unreleased]` call for at least a minor version.
+   It creates the branch `chore/release-1.1.0` with the signed
    commit `chore(release): 1.1.0`. That commit sets the version source and,
    for a stable version, moves `[Unreleased]` to `[1.1.0] - <date>`.
    `prepare` then pushes the branch and opens its pull request.

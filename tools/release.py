@@ -20,8 +20,11 @@ prepare runs on main, or on release/X.Y for a patch of an older line,
 with a clean tree that matches the remote branch. VERSION must be newer
 than every release tag on that branch, must not be a release candidate
 of a version already released, and must be at least the bump that the
-Conventional Commits since the last stable release call for (--force
-accepts a smaller bump). prepare then:
+Conventional Commits since the last stable release call for. A patch
+holds only bug fixes (SemVer 2.0.0, item 6), so Added, Deprecated or
+Removed changes in [Unreleased] call for at least a minor version, as
+the change types of Keep a Changelog 1.1.0. --force accepts a smaller
+bump. prepare then:
 1. creates the branch chore/release-VERSION;
 2. sets VERSION in cmake/Xxh3Version.cmake. For a stable version, it
    also moves the [Unreleased] changes of CHANGELOG.md, everything since
@@ -87,6 +90,9 @@ BREAKING = re.compile(
     r"^[a-z]+(\([^()]*\))?!:|^BREAKING[ -]CHANGE: ", re.MULTILINE
 )
 WORKFLOWS = ".github/"
+# The change types that a patch, which holds only bug fixes, cannot carry
+# (SemVer 2.0.0, items 6 and 7).
+MINOR_CHANGES = ("Added", "Deprecated", "Removed")
 DESCRIPTION = (__doc__ or "").partition("\n")[0]
 
 Bump = Literal["major", "minor", "patch"]
@@ -261,16 +267,42 @@ def order_problems(version: Version, revision: str) -> list[str]:
     return []
 
 
+def notes_bump(changelog: str) -> tuple[Bump, list[str]]:
+    """Return the smallest bump that the [Unreleased] changes call for.
+
+    Also return the change types that call for more than a patch.
+    """
+    body = check_changelog.notes(changelog, check_changelog.UNRELEASED)
+    prefix = check_changelog.CHANGE_TYPE_PREFIX
+    types = [
+        line.removeprefix(prefix)
+        for line in (body or "").splitlines()
+        if line.startswith(prefix)
+        and line.removeprefix(prefix) in MINOR_CHANGES
+    ]
+    return ("minor" if types else "patch"), types
+
+
 def bump_problems(version: Version, revision: str) -> list[str]:
-    """Return a problem when version is a smaller bump than required."""
+    """Return the problems of a smaller bump than required."""
     stable = [tag for tag in release_tags(revision) if not tag.prerelease]
     if not stable:
         return []
     last = stable[-1]
+    problems = []
     problem = check_bump(
         last, version, required_bump(f"v{last.text}", revision)
     )
-    return [f"{problem} (--force to override)"] if problem else []
+    if problem:
+        problems.append(f"{problem} (--force to override)")
+    bump, types = notes_bump(show(revision, "CHANGELOG.md") or "")
+    if types and check_bump(last, version, bump):
+        headings = ", ".join(f"### {name}" for name in types)
+        problems.append(
+            f"the [Unreleased] changes call for a {bump} bump: {headings} "
+            "(--force to override)"
+        )
+    return problems
 
 
 # Release files.
