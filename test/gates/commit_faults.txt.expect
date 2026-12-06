@@ -1,0 +1,8 @@
+# The diagnostics that the commit gate must report on commit_faults.txt, and only
+# those: "ID @ TEXT", where TEXT is on the line of the diagnostic, or "ID"
+# for the whole file (see tools/check_gates.py).
+unknown type 'feature'
+unknown scope 'gates'
+subject ends with a period
+the header must be followed by a blank line
+malformed breaking-change footer

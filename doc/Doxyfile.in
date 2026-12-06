@@ -65,7 +65,8 @@ FILE_PATTERNS          = *.c \
                          *.h \
                          *.md
 RECURSIVE              = YES
-EXCLUDE                = @libxxh3_SOURCE_DIR@/doc/templates
+EXCLUDE                = @libxxh3_SOURCE_DIR@/doc/templates \
+                         @libxxh3_SOURCE_DIR@/test/gates
 EXAMPLE_PATH           = @libxxh3_SOURCE_DIR@/example
 USE_MDFILE_AS_MAINPAGE = @libxxh3_SOURCE_DIR@/doc/mainpage.md
 DOTFILE_DIRS           = @libxxh3_SOURCE_DIR@/doc/diagrams

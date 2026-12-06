@@ -1,0 +1,4 @@
+feature(gates): Add the gate fixtures.
+The body starts without a blank line.
+
+Breaking change: the fixtures are new.

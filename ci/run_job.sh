@@ -32,7 +32,10 @@ cd "$(dirname "$0")/.."
 
 style()
 {
+    # The gate fixtures (test/gates) are noncompliant on purpose: the gate
+    # tests of the lint job check them.
     git ls-files --cached --others --exclude-standard -- "*.c" "*.h" \
+        ':(exclude)test/gates/*' \
         | xargs clang-format --dry-run -Werror
     python3 tools/check_style.py
     python3 tools/check_changelog.py

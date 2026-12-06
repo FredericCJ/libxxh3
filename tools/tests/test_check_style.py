@@ -809,6 +809,28 @@ def test_unknown_file_argument_is_an_error(tmp_path: pathlib.Path) -> None:
     )
 
 
+def test_fixtures_are_checked_only_when_named(tmp_path: pathlib.Path) -> None:
+    fault = source("    goto done;\n")
+    repo = make(
+        tmp_path,
+        {"src/sample.c": source(), "test/gates/fault.c": fault},
+    )
+    result = repo.tool("check_style.py")
+    assert (result.returncode, result.stdout) == (0, "")
+    assert result.stderr == summary(2, 0)
+    result = repo.tool("check_style.py", "test/gates/fault.c")
+    assert result.returncode == 1
+    goto = line_of(fault, "goto")
+    assert lines(result.stdout) == [
+        (
+            "test/gates/fault.c:1: BARR 4.2.a: "
+            "source file without a header of the same name"
+        ),
+        f"test/gates/fault.c:{goto}: BARR 1.7.c: goto keyword",
+    ]
+    assert result.stderr == summary(1, 2)
+
+
 def test_findings_are_sorted_and_unique(tmp_path: pathlib.Path) -> None:
     text = source("    goto done;\n    goto done;\n", "#define F(x) (x)\n")
     repo = make(tmp_path, {"src/sample.c": text})

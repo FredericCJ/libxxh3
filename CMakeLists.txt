@@ -56,6 +56,11 @@ option(
     "Generate the install and package rules"
     ${PROJECT_IS_TOP_LEVEL}
 )
+set(XXH3_GATES
+    ""
+    CACHE STRING
+    "Quality gates to test on seeded faults (see test/gates)"
+)
 
 if(NOT XXH3_BUILD_STATIC AND NOT XXH3_BUILD_SHARED)
     message(FATAL_ERROR "Enable XXH3_BUILD_STATIC, XXH3_BUILD_SHARED or both")
@@ -69,8 +74,10 @@ include(Xxh3Backends)
 
 add_subdirectory(src)
 
-if(XXH3_BUILD_TESTS)
+if(XXH3_BUILD_TESTS OR NOT XXH3_GATES STREQUAL "")
     enable_testing()
+endif()
+if(XXH3_BUILD_TESTS)
     add_subdirectory(test)
 endif()
 if(XXH3_BUILD_EXAMPLES)
@@ -81,6 +88,10 @@ if(XXH3_BUILD_BENCHMARKS)
 endif()
 if(XXH3_BUILD_DOCS)
     include(Xxh3Docs)
+endif()
+# After the docs, whose Doxyfile and Doxygen the docs gate uses.
+if(NOT XXH3_GATES STREQUAL "")
+    add_subdirectory(test/gates)
 endif()
 if(XXH3_INSTALL)
     include(Xxh3Install)

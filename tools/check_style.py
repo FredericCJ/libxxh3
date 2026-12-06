@@ -33,6 +33,9 @@ from collections.abc import Set as AbstractSet
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE_DIRS = ("inc", "src", "test", "bench", "example", "doc")
+# Seeded-fault fixtures of the gate tests: deliberately noncompliant, they
+# are checked only when named on the command line (test/gates/).
+FIXTURE_DIRS = (("test", "gates"),)
 USAGE_ERROR = 2
 LINE_LIMIT = 80
 FUNCTION_LIMIT = 100
@@ -934,7 +937,7 @@ def read(path: pathlib.Path) -> str:
     return (ROOT / path).read_bytes().decode("utf-8", errors="replace")
 
 
-def default_paths() -> list[pathlib.Path]:
+def tracked_paths() -> list[pathlib.Path]:
     """Return the C files known to git under the source directories."""
     output = subprocess.run(
         [
@@ -958,6 +961,16 @@ def default_paths() -> list[pathlib.Path]:
         for path in paths
         if path.parts[0] in SOURCE_DIRS and (ROOT / path).is_file()
     ]
+
+
+def is_fixture(path: pathlib.Path) -> bool:
+    """Tell whether a path is a seeded-fault fixture of the gate tests."""
+    return any(path.parts[: len(parts)] == parts for parts in FIXTURE_DIRS)
+
+
+def default_paths(tracked: list[pathlib.Path]) -> list[pathlib.Path]:
+    """Return the tracked C files that are checked by default."""
+    return [path for path in tracked if not is_fixture(path)]
 
 
 def select(
@@ -1012,9 +1025,10 @@ def main() -> int:
         list_rules()
         return 0
 
-    paths = default_paths()
+    tracked = tracked_paths()
+    paths = default_paths(tracked)
     if options.files:
-        chosen = select(paths, options.files)
+        chosen = select(tracked, options.files)
         if chosen is None:
             return USAGE_ERROR
         selected = sorted(set(chosen))
@@ -1024,7 +1038,9 @@ def main() -> int:
     for path in selected:
         checker.check_file(path)
     # Module rules need every module, even when only some files changed.
-    checker.check_modules(paths)
+    # When files are named, the fixtures join them (a fixture's header is a
+    # module file too); the findings are then limited to the named files.
+    checker.check_modules(tracked if options.files else paths)
     findings = sorted(set(checker.findings))
     if options.files:
         names = {path.as_posix() for path in selected}

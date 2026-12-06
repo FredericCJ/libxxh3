@@ -262,6 +262,19 @@ def run_cppcheck(
     return findings
 
 
+def library_group(entries: list[Entry], work: pathlib.Path) -> Group:
+    """Return the group of library sources, checked with the MISRA C addon.
+
+    The gate tests (tools/check_gates.py) check their fixtures through this
+    group, so that they see the options of the lint job.
+    """
+    return Group(
+        "library",
+        add_target_macros(entries, work / "predefined.h"),
+        ["--addon=misra"],
+    )
+
+
 def parse_arguments() -> tuple[argparse.ArgumentParser, Options]:
     """Parse the command line; exit with status 2 when it is invalid."""
     parser = argparse.ArgumentParser(description=DESCRIPTION)
@@ -307,11 +320,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="cppcheck-") as directory:
         work = pathlib.Path(directory)
         groups = (
-            Group(
-                "library",
-                add_target_macros(library, work / "predefined.h"),
-                ["--addon=misra"],
-            ),
+            library_group(library, work),
             Group("programs", programs, []),
         )
         findings = sum(

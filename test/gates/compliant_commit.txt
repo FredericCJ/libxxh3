@@ -1,0 +1,6 @@
+test(tools): prove that each quality gate rejects a seeded fault
+
+Each gate of the CI runs on files with known faults and on a clean
+twin: it must report exactly the expected diagnostics.
+
+Co-Authored-By: A Contributor <contributor@example.invalid>

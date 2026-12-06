@@ -1,0 +1,6 @@
+# The diagnostics that the tidy gate must report on tidy_faults.c, and only
+# those: "ID @ TEXT", where TEXT is on the line of the diagnostic, or "ID"
+# for the whole file (see tools/check_gates.py).
+misc-redundant-expression @ (NULL == p_data) && (NULL == p_data)
+readability-identifier-naming @ size_t Remaining = length;
+readability-braces-around-statements @ index < Remaining; index++)

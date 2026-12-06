@@ -1,0 +1,6 @@
+# The diagnostics that the format gate must report on format_faults.c, and only
+# those: "ID @ TEXT", where TEXT is on the line of the diagnostic, or "ID"
+# for the whole file (see tools/check_gates.py).
+clang-format @ compliant_init (compliant_state_t *p_state)
+clang-format @ if (NULL != p_state) {
+clang-format @ p_state->calls++ ;

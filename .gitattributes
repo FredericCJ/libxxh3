@@ -21,6 +21,9 @@ CMakeLists.txt   text eol=lf
 *.yaml           text eol=lf
 *.md             text eol=lf diff=markdown
 
+# A gate fixture seeds a tab into its indentation (test/gates/).
+test/gates/style_faults.c whitespace=blank-at-eol,space-before-tab,-blank-at-eof
+
 # Binary files are never normalized or diffed as text.
 *.png            binary
 *.jpg            binary

@@ -18,7 +18,9 @@ status=0
 
 git diff --cached --check || status=1
 
-files="$(git diff --cached --name-only --diff-filter=ACMR -- '*.c' '*.h')"
+# The gate fixtures (test/gates) are noncompliant on purpose.
+files="$(git diff --cached --name-only --diff-filter=ACMR -- '*.c' '*.h' \
+    ':(exclude)test/gates/*')"
 if [ -n "${files}" ]; then
     if command -v clang-format >/dev/null 2>&1; then
         # shellcheck disable=SC2086 # one argument per file is intended

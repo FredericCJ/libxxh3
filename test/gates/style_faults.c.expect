@@ -1,0 +1,6 @@
+# The diagnostics that the style gate must report on style_faults.c, and only
+# those: "ID @ TEXT", where TEXT is on the line of the diagnostic, or "ID"
+# for the whole file (see tools/check_gates.py).
+BARR 1.7.d @ continue;
+BARR 3.5.a @ p_state->calls++;
+BARR 1.6.a @ (style_faults_value_t)octet

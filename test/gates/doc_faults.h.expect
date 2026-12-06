@@ -1,0 +1,9 @@
+# The diagnostics that the docs gate must report on doc_faults.h, and only
+# those: "ID @ TEXT", where TEXT is on the line of the diagnostic, or "ID"
+# for the whole file (see tools/check_gates.py).
+# Two warnings on this line: p_status is not a parameter, and p_state has
+# no description.
+doxygen @ @param[out] p_status State to initialize.
+# length has no description; Doxygen reports it at the first @param.
+doxygen @ State prepared by doc_faults_init().
+doxygen @ doc_faults_reset (

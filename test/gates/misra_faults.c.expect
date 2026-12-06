@@ -1,0 +1,6 @@
+# The diagnostics that the misra gate must report on misra_faults.c, and only
+# those: "ID @ TEXT", where TEXT is on the line of the diagnostic, or "ID"
+# for the whole file (see tools/check_gates.py).
+misra-c2012-15.5 @ return XXH3_STATUS_NULL_POINTER;
+misra-c2012-17.8 @ length--;
+misra-c2012-15.6 @ if (SIZE_MAX != p_state->calls)
