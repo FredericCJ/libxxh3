@@ -62,6 +62,11 @@ shared library together with the layout of the public types, among them
   CI built and tested, and the archives that the releases published,
   after checking their digests and attestations; it no longer rebuilds
   it.
+- `doc/compliance/vulnerability_classes.md` maps every vulnerability class
+  of ISO/IEC 24772-1:2024 to the checks of the library, the host programs
+  and the tooling, with its open finding. The SEI CERT C matrix records
+  the online revision that it was compared with, and assesses the six
+  portable rules added since the 2016 edition.
 - An integration guide, `doc/integration_guide.md`, explains how to get,
   verify and link the library from C and C++, choose a variant, check
   statuses, use streams safely with threads and borrowed secrets, store

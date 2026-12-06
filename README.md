@@ -146,8 +146,9 @@ target.
 - [Coding standard](doc/coding_standard.md), with the
   [MISRA C:2025 enforcement plan](doc/compliance/misra_c2025.md),
   [BARR-C:2018 matrix](doc/compliance/barr_c2018.md),
-  [SEI CERT C matrix](doc/compliance/cert_c2016.md) and
-  [deviation register](doc/compliance/deviations.md)
+  [SEI CERT C matrix](doc/compliance/cert_c2016.md),
+  [deviation register](doc/compliance/deviations.md) and
+  [ISO/IEC 24772 vulnerability map](doc/compliance/vulnerability_classes.md)
 - [CI/CD](doc/ci_cd.md), [reproducible builds](doc/reproducibility.md),
   [branching and releases](doc/branching_and_release.md),
   [signing keys](doc/signing_keys.md) and [local testing](doc/local_testing.md)

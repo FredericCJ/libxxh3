@@ -136,3 +136,32 @@ the notes name it.
 | STR34-C | Characters are converted through `unsigned char` | CT | Compliant | `cert-str34-c`. |
 | STR37-C | Character-handling arguments are representable as `unsigned char` | RV | Compliant (not used) | No `<ctype.h>`. |
 | STR38-C | Narrow and wide strings are not confused | RV | Compliant (not used) | No wide characters. |
+
+## Online revision
+
+The SEI maintains the standard online, and has added rules since the 2016
+edition. This matrix was compared with the online rules at commit
+`a7f1665d31d680dd52719db10cdf0502df4327e3` of `cmu-sei/secure-coding-standards`,
+retrieved on 2026-12-06. Every rule number of the matrix is still there. The
+revision adds six rules for portable C, assessed below, sixteen POSIX rules
+(POS) and one Windows rule (WIN30-C).
+
+| Online rule | Subject (paraphrased) | Enforcement | Status | Notes |
+| --- | --- | --- | --- | --- |
+| CON43-C | No data race between threads | RV | Compliant | The library has no writable static storage; the host programs start no thread; the interface says which calls on one stream may run at once. |
+| DCL42-C | The C23 `[[unsequenced]]` and `[[reproducible]]` attributes are used only when they hold | RV | Compliant (not used) | Neither attribute is used. |
+| ERR34-C | Conversions from strings to numbers detect errors | RV | Compliant (not used) | No such conversion. |
+| EXP47-C | `va_arg` gets the type of the argument | CP (17.1) | Compliant (not used) | No variadic functions. |
+| FLP38-C | Type-generic macros get arguments that they accept | RV | Compliant (not used) | No `<tgmath.h>`. |
+| MSC41-C | No sensitive information in the code | RV | Compliant | No credential or key. The default secret of XXH3 is a public constant of the specification, not sensitive data. |
+
+Of the POSIX rules, only POS54-C, on detecting the errors of POSIX
+functions, concerns this code. `src/xxh3_cpu.c` reads the auxiliary vector
+with `getauxval` and asks `prctl` for the vector policy of the thread: a
+missing entry reads as zero, which means the feature is absent, and a failed
+`prctl` leaves the auxiliary vector to decide. The other POSIX rules concern
+links, the environment, file status, privileges, `fork`, network byte order,
+signals and threads, which no source uses. WIN30-C concerns Windows only.
+
+The [ISO/IEC 24772 map](vulnerability_classes.md) gives the same evidence
+by class of vulnerability.

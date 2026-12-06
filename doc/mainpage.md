@@ -49,8 +49,9 @@ both canonical forms and checks them against known values.
 - [Coding standard](coding_standard.md): rules, tools and checks.
 - [MISRA C:2025 enforcement plan](compliance/misra_c2025.md),
   [BARR-C:2018 matrix](compliance/barr_c2018.md),
-  [SEI CERT C matrix](compliance/cert_c2016.md) and
-  [deviation register](compliance/deviations.md).
+  [SEI CERT C matrix](compliance/cert_c2016.md),
+  [deviation register](compliance/deviations.md) and
+  [ISO/IEC 24772 vulnerability map](compliance/vulnerability_classes.md).
 - [Validation](validation.md): what is tested, and on which processors.
 - [Compatibility](compatibility.md): what each version promises, and how
   CI checks it against the latest release.
